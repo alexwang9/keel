@@ -28,7 +28,7 @@ export interface RepoFile {
   content: string;
 }
 
-const toRepo = (data: unknown): GitHubRepo => {
+export const toRepo = (data: unknown): GitHubRepo => {
   const repo = RepoSchema.parse(data);
   return {
     owner: repo.owner.login,
@@ -79,18 +79,19 @@ export async function createRepo(
 
 const FileSchema = z.object({ type: z.literal("file"), content: z.string(), encoding: z.string() });
 
-/** A text file on the default branch, or `null` when there isn't one at `path`. */
+/** A text file at `ref` (the default branch unless given), or `null` when there isn't one. */
 export async function readFile(
   client: GitHubClient,
   repo: GitHubRepo,
   path: string,
+  ref: string = repo.defaultBranch,
 ): Promise<string | null> {
   try {
     const { data } = await client.repos.getContent({
       owner: repo.owner,
       repo: repo.name,
       path,
-      ref: repo.defaultBranch,
+      ref,
     });
     const file = FileSchema.safeParse(data);
     if (!file.success) return null;
@@ -130,7 +131,7 @@ export interface BranchWait {
  * The default branch's head commit. Right after `auto_init`, GitHub can briefly answer 404 or 409
  * for the branch, so this waits a little before giving up.
  */
-async function branchHead(
+export async function branchHead(
   client: GitHubClient,
   repo: GitHubRepo,
   wait: BranchWait,

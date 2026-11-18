@@ -25,6 +25,12 @@ export interface FakeRepo {
   labels: Set<string>;
   /** Issues and pull requests share numbers, as on GitHub. */
   issues: FakeIssue[];
+  archived: boolean;
+  hasIssues: boolean;
+  /** Whether the signed-in user can push. */
+  push: boolean;
+  /** GitHub cuts very large recursive trees short and says so. */
+  treeTruncated: boolean;
 }
 
 /** Routes failures can be injected into. */
@@ -33,6 +39,7 @@ export type FakeRoute =
   | "createRepo"
   | "getContent"
   | "getRef"
+  | "getTree"
   | "createTree"
   | "updateRef"
   | "createLabel"
@@ -66,6 +73,9 @@ const repoJson = (repo: FakeRepo) => ({
   html_url: `https://github.com/${repo.owner}/${repo.name}`,
   default_branch: repo.defaultBranch,
   private: repo.private,
+  archived: repo.archived,
+  has_issues: repo.hasIssues,
+  permissions: { admin: false, push: repo.push, pull: true },
   owner: { login: repo.owner },
 });
 
@@ -95,6 +105,10 @@ export function fakeGitHub(login = "octocat"): FakeGitHub {
       commits: [first],
       labels: new Set(),
       issues: [],
+      archived: false,
+      hasIssues: true,
+      push: true,
+      treeTruncated: false,
       ...partial,
     };
     trees.set(first, new Map(repo.files));
@@ -190,6 +204,20 @@ export function fakeGitHub(login = "octocat"): FakeGitHub {
       scoped("getRef", ({ repo }) => HttpResponse.json({ object: { sha: repo.commits.at(-1) } })),
     ),
     http.get(
+      `${API}/repos/:owner/:repo/git/trees/:sha`,
+      scoped("getTree", ({ params, repo }) =>
+        HttpResponse.json({
+          sha: params.sha,
+          truncated: repo.treeTruncated,
+          tree: [...repo.files].map(([path, content]) => ({
+            path,
+            type: "blob",
+            size: Buffer.byteLength(content),
+          })),
+        }),
+      ),
+    ),
+    http.get(
       `${API}/repos/:owner/:repo/git/commits/:sha`,
       scoped(null, ({ params }) =>
         HttpResponse.json({ sha: params.sha, tree: { sha: commitTrees.get(String(params.sha)) } }),
@@ -246,8 +274,12 @@ export function fakeGitHub(login = "octocat"): FakeGitHub {
         const url = new URL(request.url);
         const perPage = Number(url.searchParams.get("per_page") ?? 30);
         const page = Number(url.searchParams.get("page") ?? 1);
-        const slice = repo.issues.slice((page - 1) * perPage, page * perPage);
-        const more = page * perPage < repo.issues.length;
+        const state = url.searchParams.get("state") ?? "open";
+        const listed = repo.issues.filter(
+          (issue) => state === "all" || (issue.state ?? "open") === state,
+        );
+        const slice = listed.slice((page - 1) * perPage, page * perPage);
+        const more = page * perPage < listed.length;
         const next = new URL(url);
         next.searchParams.set("page", String(page + 1));
         return HttpResponse.json(

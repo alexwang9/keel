@@ -103,3 +103,9 @@ export const isAlreadyExists = (error: unknown): boolean =>
       entry.code === "already_exists" ||
       (typeof entry.message === "string" && /already exists/i.test(entry.message)),
   );
+
+/** True for GitHub's 403 when an organization restricts which OAuth Apps may access its data. */
+export const isOrgRestricted = (error: unknown): boolean =>
+  statusOf(error) === 403 &&
+  error instanceof Error &&
+  /OAuth App access restrictions/i.test(error.message);
