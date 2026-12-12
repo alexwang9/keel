@@ -2,7 +2,12 @@ import "server-only";
 import type { GitHubClient } from "@/lib/github/client";
 import { createError, githubErrorCode } from "@/lib/github/errors";
 import type { CreateError, CreateEvent, CreateStep } from "@/lib/github/events";
-import { createTicketIssue, ensureLabels, findTicketIssues } from "@/lib/github/issues";
+import {
+  createTicketIssue,
+  ensureLabels,
+  findTicketIssues,
+  type TicketIssueScope,
+} from "@/lib/github/issues";
 import { renderReadme, repoDescription } from "@/lib/github/readme";
 import {
   commitFiles,
@@ -38,10 +43,10 @@ export interface CreateOptions {
   signal?: AbortSignal;
 }
 
-type StepResult<T> = Result<T, CreateError>;
+export type StepResult<T> = Result<T, CreateError>;
 
 /** Runs one step's GitHub calls, turning an unexpected error into a logged, typed error. */
-async function guard<T>(
+export async function guard<T>(
   step: CreateStep,
   task: () => Promise<StepResult<T>>,
 ): Promise<StepResult<T>> {
@@ -104,26 +109,27 @@ async function repoStep(
   return ok({ repo: created.value, created: true, committed: false });
 }
 
-/** Creates the issues in topological order, skipping tickets that already have one. */
-async function* issueSteps(
+/**
+ * Creates the issues in topological order, skipping tickets that already have one in `scope`.
+ * Returns every ticket's issue number, or `null` when it paused or failed (already yielded).
+ */
+export async function* issueSteps(
   client: GitHubClient,
   repo: GitHubRepo,
   request: CreateRequest,
-  login: string,
+  scope: TicketIssueScope,
   outOfTime: () => boolean,
-): AsyncGenerator<CreateEvent, boolean> {
+): AsyncGenerator<CreateEvent, Map<string, number> | null> {
   const sorted = topoSort(request.tickets);
   // The request schema already rejects an invalid DAG.
   if (!sorted.ok) throw new Error("create request tickets are not a valid DAG");
   const ids = new Set(sorted.value.map((ticket) => ticket.id));
-  // A new repo holds only this spec (`repoStep` checked), so its v1 issues are this plan's too.
-  const scope = { plan: request.planId, acceptUnplanned: true, creator: login };
   const found = await guard("issues", async () =>
     ok(await findTicketIssues(client, repo, ids, scope)),
   );
   if (!found.ok) {
     yield { type: "error", error: found.error };
-    return false;
+    return null;
   }
   const numbers = new Map(found.value);
   for (const ticket of sorted.value) {
@@ -134,7 +140,7 @@ async function* issueSteps(
     }
     if (outOfTime()) {
       yield { type: "paused" };
-      return false;
+      return null;
     }
     const created = await guard("issues", async () => {
       const result = await createTicketIssue(client, repo, ticket, numbers, request.planId);
@@ -143,12 +149,12 @@ async function* issueSteps(
     });
     if (!created.ok) {
       yield { type: "error", error: created.error };
-      return false;
+      return null;
     }
     numbers.set(ticket.id, created.value);
     yield { type: "issue", ticketId: ticket.id, number: created.value, existed: false };
   }
-  return true;
+  return numbers;
 }
 
 /**
@@ -199,12 +205,14 @@ export async function* runCreate(
   yield { type: "step", step: "labels", status: "done" };
   if (options.signal?.aborted) return;
 
-  const done = yield* issueSteps(
+  // A new repo holds only this spec (`repoStep` checked), so its v1 issues are this plan's too.
+  const scope = { plan: request.planId, acceptUnplanned: true, creator: options.login };
+  const numbers = yield* issueSteps(
     client,
     repo,
     request,
-    options.login,
+    scope,
     () => outOfTime() || options.signal?.aborted === true,
   );
-  if (done) yield { type: "complete" };
+  if (numbers) yield { type: "complete" };
 }

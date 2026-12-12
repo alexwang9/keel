@@ -184,3 +184,79 @@ export async function commitFiles(
   });
   await client.git.updateRef({ ...where, ref: `heads/${repo.defaultBranch}`, sha: commit.sha });
 }
+
+/** The commit a branch points at, or `null` when there's no such branch. */
+export async function findBranch(
+  client: GitHubClient,
+  repo: GitHubRepo,
+  branch: string,
+): Promise<string | null> {
+  try {
+    const { data } = await client.git.getRef({
+      owner: repo.owner,
+      repo: repo.name,
+      ref: `heads/${branch}`,
+    });
+    return z.object({ object: z.object({ sha: z.string().min(1) }) }).parse(data).object.sha;
+  } catch (error) {
+    if (githubStatus(error) === 404) return null;
+    throw error;
+  }
+}
+
+/**
+ * A commit on top of `base` that adds `files`, none of which may exist at `base`: Keel never
+ * changes an existing file. Moves no branch; the caller points one at the result. Checks every
+ * path before writing anything, so `path_taken` leaves the repo untouched.
+ */
+export async function commitNewFiles(
+  client: GitHubClient,
+  repo: GitHubRepo,
+  base: string,
+  files: readonly RepoFile[],
+  message: string,
+): Promise<Result<string, "path_taken">> {
+  for (const file of files) {
+    if ((await readFile(client, repo, file.path, base)) !== null) return err("path_taken");
+  }
+  const where = { owner: repo.owner, repo: repo.name };
+  const { data: parent } = await client.git.getCommit({ ...where, commit_sha: base });
+  const { data: tree } = await client.git.createTree({
+    ...where,
+    base_tree: parent.tree.sha,
+    tree: files.map((file) => ({
+      path: file.path,
+      mode: "100644" as const,
+      type: "blob" as const,
+      content: file.content,
+    })),
+  });
+  const { data: commit } = await client.git.createCommit({
+    ...where,
+    message,
+    tree: tree.sha,
+    parents: [base],
+  });
+  return ok(commit.sha);
+}
+
+/** Creates `branch` at `sha`. A branch that already exists (a parallel run) is `exists`. */
+export async function createBranch(
+  client: GitHubClient,
+  repo: GitHubRepo,
+  branch: string,
+  sha: string,
+): Promise<Result<undefined, "exists">> {
+  try {
+    await client.git.createRef({
+      owner: repo.owner,
+      repo: repo.name,
+      ref: `refs/heads/${branch}`,
+      sha,
+    });
+    return ok(undefined);
+  } catch (error) {
+    if (githubStatus(error) === 422) return err("exists");
+    throw error;
+  }
+}

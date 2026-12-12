@@ -51,6 +51,7 @@ export function recordProgress(
       };
     case "complete":
       return { stage: "created", creation: { ...creation, completedAt: now } };
+    case "pr":
     case "paused":
     case "error":
       return null;
@@ -80,5 +81,6 @@ export function creationRequest(project: Project): CreateRequest | null {
     spec: approved,
     transcript: toTranscript(project.history),
     tickets: tickets.items,
+    target: { kind: "new" },
   };
 }

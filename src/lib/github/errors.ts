@@ -1,4 +1,5 @@
 import type { CreateError, CreateErrorCode, CreateStep } from "@/lib/github/events";
+import { REPO_ACCESS_COPY } from "@/lib/github/repo-context/schema";
 
 interface Copy {
   message: string;
@@ -18,6 +19,20 @@ const COPY: Record<CreateErrorCode, Copy> = {
   not_found: {
     message: "Keel couldn't find the repo on GitHub. It may have been renamed or deleted.",
     retryable: false,
+  },
+  no_push: { message: REPO_ACCESS_COPY.no_push, retryable: false },
+  archived: { message: REPO_ACCESS_COPY.archived, retryable: false },
+  issues_disabled: { message: REPO_ACCESS_COPY.issues_disabled, retryable: false },
+  org_restricted: { message: REPO_ACCESS_COPY.org_restricted, retryable: false },
+  path_taken: {
+    message:
+      "A file Keel would add already exists in the repo, and Keel never changes existing files. Nothing was written.",
+    retryable: false,
+  },
+  pr_closed: {
+    message:
+      "The pull request with this plan's spec was closed without merging. Reopen it on GitHub, or merge the branch yourself, then resume.",
+    retryable: true,
   },
   unauthorized: {
     message: "Your GitHub sign-in has expired. Sign in again, then resume.",
@@ -61,6 +76,7 @@ const headerOf = (error: unknown, name: string): string | undefined => {
  * with no response, and primary rate limits as 403 with `x-ratelimit-remaining: 0`.
  */
 export function githubErrorCode(error: unknown): CreateErrorCode {
+  if (isOrgRestricted(error)) return "org_restricted";
   const status = statusOf(error);
   if (status === undefined) return "github_error";
   if (status === 500 && !(error instanceof Error && "response" in error && error.response)) {

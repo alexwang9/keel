@@ -15,6 +15,16 @@ export interface FakeIssue {
   author?: string;
 }
 
+export interface FakePull {
+  number: number;
+  head: string;
+  base: string;
+  title: string;
+  body: string;
+  state: "open" | "closed";
+  merged: boolean;
+}
+
 export interface FakeRepo {
   owner: string;
   name: string;
@@ -33,6 +43,9 @@ export interface FakeRepo {
   push: boolean;
   /** GitHub cuts very large recursive trees short and says so. */
   treeTruncated: boolean;
+  /** Branches other than the default one: name → commit sha. */
+  branches: Map<string, string>;
+  pulls: FakePull[];
 }
 
 /** Routes failures can be injected into. */
@@ -42,6 +55,9 @@ export type FakeRoute =
   | "getContent"
   | "getRef"
   | "getTree"
+  | "createRef"
+  | "listPulls"
+  | "createPull"
   | "createTree"
   | "updateRef"
   | "createLabel"
@@ -111,6 +127,8 @@ export function fakeGitHub(login = "octocat"): FakeGitHub {
       hasIssues: true,
       push: true,
       treeTruncated: false,
+      branches: new Map(),
+      pulls: [],
       ...partial,
     };
     trees.set(first, new Map(repo.files));
@@ -118,6 +136,18 @@ export function fakeGitHub(login = "octocat"): FakeGitHub {
     repos.set(key(repo.owner, repo.name), repo);
     return repo;
   };
+
+  /**
+   * The files at `ref` (a branch name or a commit sha). The default branch and its head read the
+   * repo's current files, so tests can edit `files` directly.
+   */
+  function filesAt(repo: FakeRepo, ref: string | null): Map<string, string> | undefined {
+    if (ref === null || ref === repo.defaultBranch || ref === repo.commits.at(-1))
+      return repo.files;
+    const commit = repo.branches.get(ref) ?? ref;
+    const tree = commitTrees.get(commit);
+    return tree === undefined ? undefined : trees.get(tree);
+  }
 
   /** A failure response if `route` should fail on this call. */
   function injected(route: FakeRoute): Response | null {
@@ -182,8 +212,9 @@ export function fakeGitHub(login = "octocat"): FakeGitHub {
     http.get(
       `${API}/repos/:owner/:repo/contents/*`,
       scoped("getContent", ({ request, repo }) => {
-        const path = decodeURIComponent(new URL(request.url).pathname.split("/contents/")[1] ?? "");
-        const content = repo.files.get(path);
+        const url = new URL(request.url);
+        const path = decodeURIComponent(url.pathname.split("/contents/")[1] ?? "");
+        const content = filesAt(repo, url.searchParams.get("ref"))?.get(path);
         if (content === undefined) return message(404, "Not Found");
         return HttpResponse.json({
           type: "file",
@@ -203,7 +234,13 @@ export function fakeGitHub(login = "octocat"): FakeGitHub {
     ),
     http.get(
       `${API}/repos/:owner/:repo/git/ref/*`,
-      scoped("getRef", ({ repo }) => HttpResponse.json({ object: { sha: repo.commits.at(-1) } })),
+      scoped("getRef", ({ request, repo }) => {
+        const path = decodeURIComponent(new URL(request.url).pathname);
+        const ref = path.split("/git/ref/heads/")[1] ?? "";
+        const sha = ref === repo.defaultBranch ? repo.commits.at(-1) : repo.branches.get(ref);
+        if (sha === undefined) return message(404, "Not Found");
+        return HttpResponse.json({ object: { sha } });
+      }),
     ),
     http.get(
       `${API}/repos/:owner/:repo/git/trees/:sha`,
@@ -221,9 +258,16 @@ export function fakeGitHub(login = "octocat"): FakeGitHub {
     ),
     http.get(
       `${API}/repos/:owner/:repo/git/commits/:sha`,
-      scoped(null, ({ params }) =>
-        HttpResponse.json({ sha: params.sha, tree: { sha: commitTrees.get(String(params.sha)) } }),
-      ),
+      scoped(null, ({ params, repo }) => {
+        const commit = String(params.sha);
+        // The head's tree follows edits tests make to `files`.
+        if (commit === repo.commits.at(-1)) {
+          const tree = commitTrees.get(commit) ?? nextSha();
+          trees.set(tree, new Map(repo.files));
+          commitTrees.set(commit, tree);
+        }
+        return HttpResponse.json({ sha: commit, tree: { sha: commitTrees.get(commit) } });
+      }),
     ),
     http.post(
       `${API}/repos/:owner/:repo/git/trees`,
@@ -255,6 +299,70 @@ export function fakeGitHub(login = "octocat"): FakeGitHub {
         repo.commits.push(body.sha);
         repo.files = new Map(trees.get(commitTrees.get(body.sha) ?? ""));
         return HttpResponse.json({ object: { sha: body.sha } });
+      }),
+    ),
+    http.post(
+      `${API}/repos/:owner/:repo/git/refs`,
+      scoped("createRef", async ({ request, repo }) => {
+        const body = (await request.json()) as { ref: string; sha: string };
+        const name = body.ref.replace(/^refs\/heads\//, "");
+        if (name === repo.defaultBranch || repo.branches.has(name)) {
+          return message(422, "Reference already exists");
+        }
+        repo.branches.set(name, body.sha);
+        return HttpResponse.json({ ref: body.ref, object: { sha: body.sha } }, { status: 201 });
+      }),
+    ),
+    http.get(
+      `${API}/repos/:owner/:repo/pulls`,
+      scoped("listPulls", ({ request, repo }) => {
+        const url = new URL(request.url);
+        const head = url.searchParams.get("head");
+        const state = url.searchParams.get("state") ?? "open";
+        const listed = repo.pulls.filter(
+          (pull) =>
+            (head === null || `${repo.owner}:${pull.head}` === head) &&
+            (state === "all" || pull.state === state),
+        );
+        return HttpResponse.json(
+          listed.map((pull) => ({
+            number: pull.number,
+            html_url: `https://github.com/${repo.owner}/${repo.name}/pull/${String(pull.number)}`,
+            state: pull.state,
+            merged_at: pull.merged ? "2026-12-01T00:00:00Z" : null,
+          })),
+        );
+      }),
+    ),
+    http.post(
+      `${API}/repos/:owner/:repo/pulls`,
+      scoped("createPull", async ({ request, repo }) => {
+        const body = (await request.json()) as {
+          head: string;
+          base: string;
+          title: string;
+          body: string;
+        };
+        if (!repo.branches.has(body.head)) return message(422, "Validation Failed");
+        // Pull requests share numbers with issues, and list among them.
+        const number = repo.issues.length + 1;
+        repo.issues.push({
+          number,
+          title: body.title,
+          body: body.body,
+          labels: [],
+          pullRequest: true,
+        });
+        repo.pulls.push({ number, ...body, state: "open", merged: false });
+        return HttpResponse.json(
+          {
+            number,
+            html_url: `https://github.com/${repo.owner}/${repo.name}/pull/${String(number)}`,
+            state: "open",
+            merged_at: null,
+          },
+          { status: 201 },
+        );
       }),
     ),
     http.post(

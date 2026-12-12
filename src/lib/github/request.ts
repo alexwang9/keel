@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { RepoNameSchema } from "@/lib/github/repo-name";
+import { RepoOwnerSchema } from "@/lib/github/repo-ref";
 import { PlanIdSchema } from "@/lib/plan-id";
 import { parseJsonBody, type RequestProblem } from "@/lib/request-body";
 import type { Result } from "@/lib/result";
@@ -27,8 +28,19 @@ export const CreateRequestSchema = z
     spec: SpecSchema,
     transcript: TranscriptSchema,
     tickets: TicketListSchema.min(1, "there must be at least one ticket"),
+    // Where the plan goes. For an existing repo, `repoName` repeats its name and `resume` is
+    // ignored: every run reconciles. Defaulted so the new-repo body is unchanged.
+    target: z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("new") }),
+        z.object({ kind: z.literal("existing"), owner: RepoOwnerSchema, name: RepoNameSchema }),
+      ])
+      .default({ kind: "new" }),
   })
   .superRefine((body, context) => {
+    if (body.target.kind === "existing" && body.target.name !== body.repoName) {
+      context.addIssue({ code: "custom", path: ["repoName"], message: "must match target.name" });
+    }
     const dag = validateDag(body.tickets);
     if (dag.ok) return;
     for (const error of dag.error) {

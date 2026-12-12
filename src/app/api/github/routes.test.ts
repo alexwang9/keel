@@ -104,6 +104,28 @@ describe("POST /api/github/create", () => {
     expect(events.at(-1)).toEqual({ type: "complete" });
   });
 
+  it("adds the plan to an existing repo through a branch and a PR", async () => {
+    const repo = github.addRepo({ name: "app" });
+    const existing = {
+      ...body,
+      repoName: "app",
+      target: { kind: "existing", owner: "octocat", name: "app" },
+    };
+    const response = await POST(createRequest(existing, await sessionCookie()));
+    const events = parseEvents(await response.text());
+    expect(events).toContainEqual(expect.objectContaining({ type: "pr", existed: false }));
+    expect(events.at(-1)).toEqual({ type: "complete" });
+    expect(repo.commits).toHaveLength(1);
+    expect(github.count("POST /user/repos")).toBe(0);
+  });
+
+  it("rejects an existing target whose name doesn't match repoName", async () => {
+    const mismatched = { ...body, target: { kind: "existing", owner: "octocat", name: "other" } };
+    const response = await POST(createRequest(mismatched, await sessionCookie()));
+    expect(response.status).toBe(400);
+    expect(github.calls).toEqual([]);
+  });
+
   it("rejects tickets with dependency problems before calling GitHub", async () => {
     const cyclic = [ticket("T1", ["T2"]), ticket("T2", ["T1"])];
     const response = await POST(createRequest({ ...body, tickets: cyclic }, await sessionCookie()));

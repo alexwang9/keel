@@ -153,6 +153,7 @@ describe("creationRequest", () => {
         { role: "assistant", text: "Who is it for?" },
       ],
       tickets: shelfTickets,
+      target: { kind: "new" },
     });
     const withRepo = run(started, progress({ type: "repo", repo, created: true }));
     expect(creationRequest(project(withRepo))?.resume).toBe(true);

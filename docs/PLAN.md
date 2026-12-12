@@ -231,10 +231,12 @@ What the injection test proves: a mock can't show what a real model does, so the
 
 ### 13d: Existing-repo creation (backend, resumable)
 
-- [ ] `runCreate` for `target: existing`: branch `keel/spec-<planId>` from the default branch head → one commit adding only the two new files (new-file guard) → labels (existing reused) → reconcile → issues in topological order → PR whose body links every issue
-- [ ] Server re-checks push, archived, issues and paths; never writes to the default branch, never force-pushes, never deletes
-- [ ] Resume and reconcile: branch exists (same / different files), PR open / merged / closed, issues partly created; pause at 270s and continue
-- [ ] MSW tests for every new GitHub call, refusal and resume case, with a call log proving no existing path is written and nothing is duplicated
+- [x] `runCreate` for `target: existing`: branch `keel/spec-<planId>` from the default branch head → one commit adding only the two new files (new-file guard) → labels (existing reused) → reconcile → issues in topological order → PR whose body links every issue
+- [x] Server re-checks push, archived, issues and paths; never writes to the default branch, never force-pushes, never deletes
+- [x] Resume and reconcile: branch exists (same / different files), PR open / merged / closed, issues partly created; pause at 270s and continue
+- [x] MSW tests for every new GitHub call, refusal and resume case, with a call log proving no existing path is written and nothing is duplicated
+
+13d came to about 1,000 changed lines, tests included, over Rule 3's ~800. It wasn't split after the fact; the new run lives in its own module (`create-existing.ts`), next to `create.ts` rather than inside it.
 
 ### 13e: Client flow, fake mode and smoke test
 

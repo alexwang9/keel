@@ -30,6 +30,7 @@ const request: CreateRequest = {
     { role: "assistant", text: "Who organises the club?" },
   ],
   tickets: shelfTickets,
+  target: { kind: "new" },
 };
 
 const client = createGitHubClient(FAKE_TOKEN, { throttle: false, retries: 0 });

@@ -5,6 +5,7 @@ import { readSession } from "@/lib/auth/session";
 import { getEnv } from "@/lib/env";
 import { createGitHubClient } from "@/lib/github/client";
 import { CREATE_DEADLINE_MS, runCreate } from "@/lib/github/create";
+import { runCreateExisting } from "@/lib/github/create-existing";
 import { MAX_CREATE_BODY_BYTES, parseCreateRequest } from "@/lib/github/request";
 import { SSE_HEADERS, sseStream } from "@/lib/sse";
 
@@ -20,7 +21,10 @@ const sleep = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-/** `POST /api/github/create`: creates (or resumes) the repo, commit, labels and issues over SSE. */
+/**
+ * `POST /api/github/create`: creates (or resumes) the repo, commit, labels and issues over SSE,
+ * or, for an existing repo, the plan's branch, labels, issues and PR.
+ */
 export async function POST(request: Request): Promise<Response> {
   const env = getEnv();
   const session = await readSession(webCookies(request, new Headers()));
@@ -37,12 +41,20 @@ export async function POST(request: Request): Promise<Response> {
     return problem(status, status === 413 ? "too_large" : "invalid_request", errors);
   }
 
-  const events = runCreate(createGitHubClient(session.token), parsed.value, {
+  const client = createGitHubClient(session.token);
+  const { target } = parsed.value;
+  const base = {
     login: session.login,
     deadlineMs: CREATE_DEADLINE_MS,
     now: Date.now,
-    branchWait: { attempts: 5, delayMs: 1_000, sleep },
     signal: request.signal,
-  });
+  };
+  const events =
+    target.kind === "existing"
+      ? runCreateExisting(client, parsed.value, target, base)
+      : runCreate(client, parsed.value, {
+          ...base,
+          branchWait: { attempts: 5, delayMs: 1_000, sleep },
+        });
   return new Response(sseStream(events), { headers: SSE_HEADERS });
 }
