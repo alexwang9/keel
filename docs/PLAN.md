@@ -221,11 +221,13 @@ Also in 13b: the approve gate's status line says "Needs at least one planned fea
 
 ### 13c: Existing-repo interview and tickets (LLM)
 
-- [ ] Existing-repo system prompt variant: summarise the product from the context, confirm or correct, then interview about what's next, marking features built or planned
-- [ ] Repo context as a delimited, cached second system block on the interview and ticket routes; request schemas accept it with size caps
-- [ ] Ticket prompt: no tickets for built features
-- [ ] Prompt-injection fixture: an instruction planted in README doesn't change tool calls or the request the model receives beyond the data block
-- [ ] Tests for both prompts (snapshots), request caps, and the new-repo prompts unchanged
+- [x] Existing-repo system prompt variant: summarise the product from the context, confirm or correct, then interview about what's next, marking features built or planned
+- [x] Repo context as a delimited, cached second system block on the interview and ticket routes; request schemas accept it with size caps
+- [x] Ticket prompt: no tickets for built features
+- [x] Prompt-injection fixture: an instruction planted in README doesn't change tool calls or the request the model receives beyond the data block
+- [x] Tests for both prompts (snapshots), request caps, and the new-repo prompts unchanged
+
+What the injection test proves: a mock can't show what a real model does, so the test pins what Keel controls. With a README that tries to close the data block and give orders, the request differs from a clean one only inside the data block (tools, tool choice, the fixed prompt and the messages are identical), the planted closing tags are defused, and a `finish_interview` the model might make anyway still has to pass the server's completeness check. The client still needs to send `repoContext`; that's wired in 13e.
 
 ### 13d: Existing-repo creation (backend, resumable)
 

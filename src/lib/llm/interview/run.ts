@@ -9,7 +9,12 @@ import {
   type AssistantContent,
   type HistoryMessage,
 } from "@/lib/llm/interview/history";
-import { INTERVIEW_SYSTEM_PROMPT } from "@/lib/llm/interview/prompt";
+import {
+  EXISTING_REPO_INTERVIEW_PROMPT,
+  INTERVIEW_SYSTEM_PROMPT,
+} from "@/lib/llm/interview/prompt";
+import { systemBlocks } from "@/lib/llm/repo-context";
+import type { RepoContext } from "@/lib/github/repo-context/schema";
 import { FINISH_INTERVIEW, interviewTools } from "@/lib/llm/interview/tools";
 import { logError, logWarn } from "@/lib/log";
 import type { Spec, SpecDraft } from "@/lib/spec/schema";
@@ -17,17 +22,30 @@ import type { Spec, SpecDraft } from "@/lib/spec/schema";
 export interface InterviewInput {
   history: HistoryMessage[];
   draft: SpecDraft;
+  /** Set for an existing repo: its context, and that interview's prompt. */
+  repoContext?: RepoContext;
 }
+
+type SystemBlocks = Anthropic.Beta.BetaTextBlockParam[];
+
+const interviewSystem = (context: RepoContext | undefined): SystemBlocks =>
+  context
+    ? systemBlocks(EXISTING_REPO_INTERVIEW_PROMPT, context)
+    : systemBlocks(INTERVIEW_SYSTEM_PROMPT, undefined);
 
 const config = LLM_TASKS.interview;
 
-function requestParams(history: HistoryMessage[]): Anthropic.Beta.MessageCreateParamsStreaming {
+function requestParams(
+  system: SystemBlocks,
+  history: HistoryMessage[],
+): Anthropic.Beta.MessageCreateParamsStreaming {
   return {
     model: config.model,
     max_tokens: config.maxTokens,
-    // Two cache breakpoints: the fixed system prompt (shared by every conversation), and the
-    // automatic one on the last block, which caches the conversation so far for the next turn.
-    system: [{ type: "text", text: INTERVIEW_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+    // Cache breakpoints: the fixed system prompt (shared by every conversation), an existing
+    // repo's context (shared by the project's turns), and the automatic one on the last block,
+    // which caches the conversation so far for the next turn. At most 3 of the API's 4.
+    system,
     cache_control: { type: "ephemeral" },
     tools: interviewTools,
     // Forced tool choice is a 400 on this model; the prompt says when to call the tools.
@@ -83,10 +101,11 @@ function* patchEvents(outcomes: readonly ToolOutcome[]): Generator<InterviewEven
 /** Streams one model call, yielding text deltas, and returns the final message. */
 async function* streamStep(
   client: Anthropic,
+  system: SystemBlocks,
   history: HistoryMessage[],
   signal: AbortSignal | undefined,
 ): AsyncGenerator<InterviewEvent, Anthropic.Beta.BetaMessage> {
-  const stream = client.beta.messages.stream(requestParams(history), { signal });
+  const stream = client.beta.messages.stream(requestParams(system, history), { signal });
   for await (const event of stream) {
     if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
       yield { type: "text", text: event.delta.text };
@@ -120,9 +139,10 @@ async function* loop(
 ): AsyncGenerator<InterviewEvent> {
   let history = input.history;
   let draft = input.draft;
+  const system = interviewSystem(input.repoContext);
 
   for (let step = 0; step < INTERVIEW_MAX_STEPS; step++) {
-    const message = yield* streamStep(client, history, signal);
+    const message = yield* streamStep(client, system, history, signal);
     const problem = stopProblem(message);
     if (problem) {
       yield problem;

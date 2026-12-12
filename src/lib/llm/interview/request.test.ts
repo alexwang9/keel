@@ -1,9 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { MAX_INTERVIEW_BODY_BYTES, parseInterviewRequest } from "@/lib/llm/interview/request";
+import { CONTEXT_LIMITS } from "@/lib/github/repo-context/schema";
+import { shelfContext } from "@/test/fixtures/repo-context";
 
 const valid = { history: [{ role: "user", content: "Hi" }], draft: { name: "Shelf" } };
 
 describe("parseInterviewRequest", () => {
+  it("accepts an existing repo's context", () => {
+    const body = { ...valid, repoContext: shelfContext };
+    expect(parseInterviewRequest(JSON.stringify(body))).toEqual({ ok: true, value: body });
+  });
+
+  it("rejects a repo context over its caps or with a bad commit", () => {
+    const big = "x".repeat(CONTEXT_LIMITS.fileBytes + 1);
+    for (const repoContext of [
+      { ...shelfContext, files: [{ path: "README.md", content: big, truncated: false }] },
+      { ...shelfContext, headSha: "not-a-sha" },
+    ]) {
+      const result = parseInterviewRequest(JSON.stringify({ ...valid, repoContext }));
+      expect(result.ok).toBe(false);
+      expect(!result.ok && result.error.errors.join("\n")).toMatch(/^repoContext\./m);
+    }
+  });
+
   it("accepts a history and a draft", () => {
     expect(parseInterviewRequest(JSON.stringify(valid))).toEqual({ ok: true, value: valid });
   });
