@@ -7,6 +7,7 @@ import { ImpactPanel } from "@/components/tickets/ImpactPanel";
 import { TicketList } from "@/components/tickets/TicketList";
 import { useImpactCheck } from "@/components/tickets/useImpactCheck";
 import { useTicketGeneration } from "@/components/tickets/useTicketGeneration";
+import type { RepoContext } from "@/lib/github/repo-context/schema";
 import type { Result } from "@/lib/result";
 import type { Spec } from "@/lib/spec/schema";
 import { validateDag } from "@/lib/tickets/dag";
@@ -66,6 +67,8 @@ interface TicketsScreenProps {
   onApplyImpact: (basis: Ticket[], ops: ProposalOp[]) => void;
   // Starts repo creation under `repoName`; `existing` continues into a Keel repo.
   onCreate: (repoName: string, existing: boolean) => void;
+  // Set for an existing repo: generation sees its codebase, and the plan goes into it.
+  existingRepo?: { fullName: string; name: string; context: RepoContext };
 }
 
 /**
@@ -75,7 +78,7 @@ interface TicketsScreenProps {
  */
 export function TicketsScreen(props: TicketsScreenProps) {
   const { tickets, checked, approved, stale } = props;
-  const generation = useTicketGeneration(props.onGenerated);
+  const generation = useTicketGeneration(props.onGenerated, props.existingRepo?.context);
   const impact = useImpactCheck();
   const running = generation.state.status === "running";
   const checking = impact.state.status === "running";
@@ -127,6 +130,7 @@ export function TicketsScreen(props: TicketsScreenProps) {
           running || checking || reviewing ? ["Finish the change in progress."] : props.blockers
         }
         projectName={approved.name}
+        existingRepo={props.existingRepo}
         onStart={props.onCreate}
       />
       <TicketList

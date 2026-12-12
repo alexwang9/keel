@@ -13,6 +13,8 @@ import { emptyState, PersistedStateSchema, type Project } from "@/lib/state/sche
 import { completeDraft } from "@/test/fixtures/spec";
 import { shelfTickets, ticket } from "@/test/fixtures/tickets";
 import { planIdOf } from "@/lib/plan-id";
+import type { Target } from "@/lib/state/schema";
+import { shelfContext } from "@/test/fixtures/repo-context";
 
 const ID = "6f1c2d3e-4b5a-4c6d-8e7f-901234567890";
 const T0 = "2026-11-12T10:00:00.000Z";
@@ -23,10 +25,18 @@ const repo = { fullName: "octocat/shelf", htmlUrl: "https://github.com/octocat/s
 const run = (from: WorkspaceState, ...actions: WorkspaceAction[]): WorkspaceState =>
   actions.reduce(workspaceReducer, from);
 
-const withTickets = (): WorkspaceState =>
+const existingTarget: Target = {
+  kind: "existing",
+  owner: "octocat",
+  name: "shelf",
+  context: shelfContext,
+  paths: { spec: "SPEC.md", transcript: "docs/interview.md" },
+};
+
+const withTickets = (target?: Target): WorkspaceState =>
   run(
     initialWorkspace(emptyState()),
-    { type: "start", id: ID, now: T0, text: "A book club app." },
+    { type: "start", id: ID, now: T0, text: "A book club app.", ...(target ? { target } : {}) },
     { type: "specPatch", draft: completeDraft },
     {
       type: "turn",
@@ -137,6 +147,27 @@ describe("repo creation state", () => {
   it("ignores progress outside creation", () => {
     const state = withTickets();
     expect(run(state, progress({ type: "repo", repo, created: true }))).toBe(state);
+  });
+});
+
+describe("existing repo creation", () => {
+  it("records the plan's PR", () => {
+    const pr = { number: 7, url: "https://github.com/octocat/shelf/pull/7" };
+    const state = run(
+      withTickets(existingTarget),
+      start,
+      progress({ type: "pr", pr, existed: false }),
+    );
+    expect(project(state).creation?.pr).toEqual(pr);
+  });
+
+  it("asks to add the plan to the existing repo, by owner and name only", () => {
+    const state = run(withTickets(existingTarget), start);
+    expect(creationRequest(project(state))).toMatchObject({
+      repoName: "shelf",
+      target: { kind: "existing", owner: "octocat", name: "shelf" },
+    });
+    expect(JSON.stringify(creationRequest(project(state)))).not.toContain("treeTruncated");
   });
 });
 

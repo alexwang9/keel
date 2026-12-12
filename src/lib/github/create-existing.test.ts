@@ -1,12 +1,9 @@
 import { http, HttpResponse } from "msw";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGitHubClient } from "@/lib/github/client";
-import {
-  planBranch,
-  runCreateExisting,
-  type ExistingCreateOptions,
-} from "@/lib/github/create-existing";
+import { runCreateExisting, type ExistingCreateOptions } from "@/lib/github/create-existing";
 import type { CreateEvent } from "@/lib/github/events";
+import { planBranch } from "@/lib/github/plan-branch";
 import type { CreateRequest } from "@/lib/github/request";
 import { commitNewFiles, type GitHubRepo } from "@/lib/github/repo";
 import { renderSpecMarkdown } from "@/lib/spec/render";

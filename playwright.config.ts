@@ -18,7 +18,7 @@ const fakeEnv = {
 
 export default defineConfig({
   testDir: "./e2e",
-  // One smoke test, sharing one in-memory GitHub: run it alone.
+  // The tests share one in-memory GitHub: run them one at a time.
   workers: 1,
   fullyParallel: false,
   forbidOnly: true,

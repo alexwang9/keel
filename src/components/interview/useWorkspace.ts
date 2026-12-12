@@ -17,7 +17,7 @@ import {
   type WorkspaceState,
 } from "@/lib/state/reducer";
 import { creationRequest } from "@/lib/state/creation";
-import type { PersistedState, Project } from "@/lib/state/schema";
+import type { PersistedState, Project, Target } from "@/lib/state/schema";
 import { saveState, type SaveProblem } from "@/lib/state/storage";
 import { deleteTicket, saveTicket } from "@/lib/tickets/edit";
 import type { ProposalOp, Ticket } from "@/lib/tickets/schema";
@@ -26,7 +26,8 @@ export interface Workspace {
   state: WorkspaceState;
   project: Project | null;
   saveProblem: SaveProblem | null;
-  send: (text: string) => void;
+  // `first` names the project and its target when this message starts one.
+  send: (text: string, first?: { id: string; target: Target }) => void;
   retry: () => void;
   reset: () => void;
   // Applies a form edit to the draft; errors leave it unchanged.
@@ -105,7 +106,12 @@ export function useWorkspace(
       const controller = new AbortController();
       abortRef.current = controller;
       let settled = false;
-      const input = { history: project.history, draft: project.draft };
+      const { target } = project;
+      const input = {
+        history: project.history,
+        draft: project.draft,
+        ...(target.kind === "existing" ? { repoContext: target.context } : {}),
+      };
       for await (const event of sendTurn(input, controller.signal)) {
         apply(toAction(event));
         settled = event.type === "complete" || event.type === "error";
@@ -116,11 +122,17 @@ export function useWorkspace(
   );
 
   const send = useCallback(
-    (text: string) => {
+    (text: string, first?: { id: string; target: Target }) => {
       if (stateRef.current.transient.status === "streaming") return;
       const action: WorkspaceAction = currentProject(stateRef.current.persisted)
         ? { type: "send", now: now(), text }
-        : { type: "start", id: crypto.randomUUID(), now: now(), text };
+        : {
+            type: "start",
+            id: first?.id ?? crypto.randomUUID(),
+            now: now(),
+            text,
+            target: first?.target ?? { kind: "new" },
+          };
       const project = currentProject(apply(action).persisted);
       if (project) void runTurn(project);
     },

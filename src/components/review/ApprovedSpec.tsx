@@ -5,6 +5,7 @@ import { SpecMarkdown } from "@/components/review/SpecReview";
 import { GenerationStatus } from "@/components/tickets/GenerationStatus";
 import { REGENERATE_CONFIRM } from "@/components/tickets/TicketsScreen";
 import { useTicketGeneration } from "@/components/tickets/useTicketGeneration";
+import type { RepoContext } from "@/lib/github/repo-context/schema";
 import type { Spec } from "@/lib/spec/schema";
 import type { Ticket } from "@/lib/tickets/schema";
 
@@ -17,6 +18,8 @@ interface ApprovedSpecProps {
   onEdit: () => void;
   onGenerated: (tickets: Ticket[], source: Spec) => void;
   onViewTickets: () => void;
+  // Set for an existing repo, so generation sees its codebase.
+  repoContext?: RepoContext;
 }
 
 const COPY: Record<TicketStatus, string> = {
@@ -32,8 +35,9 @@ export function ApprovedSpec({
   onEdit,
   onGenerated,
   onViewTickets,
+  repoContext,
 }: ApprovedSpecProps) {
-  const generation = useTicketGeneration(onGenerated);
+  const generation = useTicketGeneration(onGenerated, repoContext);
   const running = generation.state.status === "running";
   const generate = () => {
     if (tickets === "none" || window.confirm(REGENERATE_CONFIRM)) generation.start(spec);

@@ -4,6 +4,7 @@ import { MAX_INTERVIEW_BODY_BYTES } from "@/lib/llm/interview/request";
 import type { InterviewErrorCode } from "@/lib/llm/interview/events";
 import { isAbort, postJson, readSseEvents } from "@/lib/sse-client";
 import type { SpecDraft } from "@/lib/spec/schema";
+import type { RepoContext } from "@/lib/github/repo-context/schema";
 
 /** Failures the browser detects itself, on top of the ones the server streams. */
 export type ClientErrorCode =
@@ -77,7 +78,7 @@ async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<Tur
  * Ends quietly when `signal` aborts.
  */
 export async function* sendTurn(
-  input: { history: HistoryMessage[]; draft: SpecDraft },
+  input: { history: HistoryMessage[]; draft: SpecDraft; repoContext?: RepoContext },
   signal?: AbortSignal,
 ): AsyncGenerator<TurnEvent> {
   let response: Response | null;

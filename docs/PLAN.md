@@ -198,7 +198,7 @@ Found during 12b: after a `next dev` recompile, fake mode's OAuth exchange reach
 
 ## [~] Phase 13: Add Keel to an existing repo
 
-Besides creating a repo, a user can point Keel at an existing public repo they can push to. Keel reads it for context, interviews about what exists and what comes next, generates tickets only for unbuilt work, adds the spec and transcript through a PR, and creates the issues. Split into 13a–13e on one branch (Rule 3), one PR as for Phases 6–12.
+Besides creating a repo, a user can point Keel at an existing public repo they can push to. Keel reads it for context, interviews about what exists and what comes next, generates tickets only for unbuilt work, adds the spec and transcript through a PR, and creates the issues. Split into 13a–13e on one branch (Rule 3), one PR as for Phases 6–12 (`ebe731d`, `0e20e1b`, `7d5cf8e`, `56c0bf8`, then 13e).
 
 ### 13a: Repo access and context (backend)
 
@@ -240,9 +240,11 @@ What the injection test proves: a mock can't show what a real model does, so the
 
 ### 13e: Client flow, fake mode and smoke test
 
-- [ ] Project start: "New repo" or "Existing repo" (URL or owner/name via `parseRepoRef`), with refusals shown before the interview and a short context summary
-- [ ] State: additive `target` and `creation.branch` / `creation.pr` under `keel:project:v1`, defaulted so saved states load (reducer and storage tests)
-- [ ] Creation screen for existing repos: branch, commit, labels, issues, PR link; then the graph
-- [ ] Fake mode: a seeded existing repo in `fakeGitHub` and an existing-repo path in the fake Anthropic; Playwright covers the existing-repo path through to the graph
+- [x] Project start: "New repo" or "Existing repo" (URL or owner/name via `parseRepoRef`), with refusals shown before the interview and a short context summary
+- [x] State: additive `target` and `creation.branch` / `creation.pr` under `keel:project:v1`, defaulted so saved states load (reducer and storage tests)
+- [x] Creation screen for existing repos: branch, commit, labels, issues, PR link; then the graph
+- [x] Fake mode: a seeded existing repo in `fakeGitHub` and an existing-repo path in the fake Anthropic; Playwright covers the existing-repo path through to the graph. The fake Anthropic needed no change: it tells tasks apart by tools and output schema, which the existing-repo prompts share
 - [ ] Manual check (owner): one real run on `alexwang9/keel`, confirming no existing file changed, the PR contains only the two new files, and the issues and graph are correct
-- [ ] Committed
+- [x] Committed
+
+As built: the project id is fixed when the user picks an existing repo, since its plan id decides where the files go. The chat appears only once the repo is read. The branch is derived from the project id rather than stored. Fake mode seeds `octocat/bookshelf`, and `e2e/existing-repo.spec.ts` runs it through to a PR and the graph, which shows the four plan issues but not the repo's own.

@@ -24,6 +24,7 @@ const saved: PersistedState = {
       approved: null,
       tickets: null,
       creation: null,
+      target: { kind: "new" },
     },
   },
 };
@@ -63,6 +64,32 @@ describe("loadState", () => {
     const raw = JSON.stringify({ ...saved, projects: { [ID]: Object.fromEntries(project) } });
 
     expect(loadState(memoryStorage({ [STORAGE_KEY]: raw }))).toEqual({ kind: "ok", state: saved });
+  });
+
+  it("loads a project saved before targets existed as a new repo", () => {
+    const project = Object.entries(saved.projects[ID] ?? {}).filter(([key]) => key !== "target");
+    const raw = JSON.stringify({ ...saved, projects: { [ID]: Object.fromEntries(project) } });
+
+    const result = loadState(memoryStorage({ [STORAGE_KEY]: raw }));
+    expect(result.kind === "ok" && result.state.projects[ID]?.target).toEqual({ kind: "new" });
+  });
+
+  it("loads a creation log saved before PRs existed, with none", () => {
+    const creation = {
+      repoName: "shelf",
+      existing: false,
+      repo: null,
+      committed: false,
+      labelled: false,
+      issues: {},
+      startedAt: T0,
+      completedAt: null,
+    };
+    const project = { ...saved.projects[ID], stage: "creating", creation };
+    const raw = JSON.stringify({ ...saved, projects: { [ID]: project } });
+
+    const result = loadState(memoryStorage({ [STORAGE_KEY]: raw }));
+    expect(result.kind === "ok" && result.state.projects[ID]?.creation?.pr).toBeNull();
   });
 
   it("loads tickets saved before edits were tracked, with nothing unchecked", () => {

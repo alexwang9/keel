@@ -4,6 +4,7 @@ import { guard, issueSteps, type StepResult } from "@/lib/github/create";
 import { createError } from "@/lib/github/errors";
 import type { CreateErrorCode, CreateEvent } from "@/lib/github/events";
 import { ensureLabels } from "@/lib/github/issues";
+import { planBranch } from "@/lib/github/plan-branch";
 import { prTitle, renderPrBody } from "@/lib/github/pr-body";
 import { createPlanPull, findPlanPull } from "@/lib/github/pulls";
 import {
@@ -24,7 +25,6 @@ import {
 } from "@/lib/github/repo-context/schema";
 import type { CreateRequest } from "@/lib/github/request";
 import { logWarn } from "@/lib/log";
-import type { PlanId } from "@/lib/plan-id";
 import { err, ok } from "@/lib/result";
 import { isSameSpecFile, renderSpecMarkdown } from "@/lib/spec/render";
 import { renderTranscriptMarkdown } from "@/lib/spec/transcript";
@@ -36,9 +36,6 @@ import { topoSort } from "@/lib/tickets/dag";
 // reconciles against the repo and continues.
 
 export const EXISTING_COMMIT_MESSAGE = "Add the Keel spec and interview transcript";
-
-/** The plan's own branch, so two plans in one repo never share one. */
-export const planBranch = (plan: PlanId): string => `keel/spec-${plan}`;
 
 export interface ExistingCreateOptions {
   login: string;

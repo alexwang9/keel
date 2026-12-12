@@ -1,6 +1,8 @@
 import { z } from "zod";
-import { RepoRefSchema } from "@/lib/github/events";
+import { PullRefSchema, RepoRefSchema } from "@/lib/github/events";
+import { PlanPathsSchema, RepoContextSchema } from "@/lib/github/repo-context/schema";
 import { RepoNameSchema } from "@/lib/github/repo-name";
+import { RepoOwnerSchema } from "@/lib/github/repo-ref";
 import { HistoryMessageSchema, HISTORY_LIMITS } from "@/lib/llm/interview/history";
 import { SpecDraftSchema, SpecSchema } from "@/lib/spec/schema";
 import { TicketListSchema, TicketSchema } from "@/lib/tickets/schema";
@@ -48,9 +50,27 @@ export const CreationSchema = z.object({
   labelled: z.boolean(),
   // Ticket id → issue number.
   issues: z.record(TicketSchema.shape.id, z.int().positive()),
+  // Existing repos: the plan's PR once known. Defaulted so states saved before Phase 13 load.
+  pr: PullRefSchema.nullable().default(null),
   startedAt: z.iso.datetime(),
   completedAt: z.iso.datetime().nullable(),
 });
+
+/**
+ * Where the plan goes: a new repo, or an existing one with the context read at project start and
+ * where its files will go (for display; the server works that out again). The plan's branch is
+ * derived from the project id, so it isn't stored.
+ */
+export const TargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("new") }),
+  z.object({
+    kind: z.literal("existing"),
+    owner: RepoOwnerSchema,
+    name: RepoNameSchema,
+    context: RepoContextSchema,
+    paths: PlanPathsSchema,
+  }),
+]);
 
 export const ProjectSchema = z.object({
   id: z.uuid(),
@@ -71,6 +91,8 @@ export const ProjectSchema = z.object({
   tickets: TicketSetSchema.nullable().default(null),
   // Defaulted so states saved before Phase 10 still load.
   creation: CreationSchema.nullable().default(null),
+  // Chosen before the interview starts, and fixed after. Defaulted so earlier states load.
+  target: TargetSchema.default({ kind: "new" }),
 });
 
 /**
@@ -96,6 +118,7 @@ export type Stage = (typeof STAGES)[number];
 export type Project = z.infer<typeof ProjectSchema>;
 export type TicketSet = z.infer<typeof TicketSetSchema>;
 export type Creation = z.infer<typeof CreationSchema>;
+export type Target = z.infer<typeof TargetSchema>;
 export type PersistedState = z.infer<typeof PersistedStateSchema>;
 
 export const emptyState = (): PersistedState => ({

@@ -21,6 +21,7 @@ export function startCreation(
     committed: false,
     labelled: false,
     issues: {},
+    pr: null,
     startedAt: now,
     completedAt: null,
   };
@@ -52,6 +53,7 @@ export function recordProgress(
     case "complete":
       return { stage: "created", creation: { ...creation, completedAt: now } };
     case "pr":
+      return { creation: { ...creation, pr: event.pr } };
     case "paused":
     case "error":
       return null;
@@ -81,6 +83,9 @@ export function creationRequest(project: Project): CreateRequest | null {
     spec: approved,
     transcript: toTranscript(project.history),
     tickets: tickets.items,
-    target: { kind: "new" },
+    target:
+      project.target.kind === "existing"
+        ? { kind: "existing", owner: project.target.owner, name: project.target.name }
+        : { kind: "new" },
   };
 }
