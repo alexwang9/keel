@@ -4,7 +4,7 @@ import { ticketMarker } from "@/lib/tickets/issue-body";
 
 const body = (ticketId: string, dependsOn: number[] = []): string =>
   [
-    ticketMarker(ticketId),
+    ticketMarker(ticketId, "1a2b3c4d"),
     `Implements ${ticketId}.`,
     "## Acceptance checks",
     "- [ ] It works.",
@@ -62,14 +62,12 @@ describe("buildGraph", () => {
     expect(graph.nodes).toMatchObject([{ number: 1, size: null, ticketId: "T1" }]);
   });
 
-  it("includes a status:backlog issue without a marker, with no edges and a warning", () => {
+  it("includes status:backlog issues without a marker when no issue has one", () => {
     const graph = buildGraph([
-      issue(1),
       issue(2, [], { body: "Depends on #1", labels: ["status:backlog"] }),
       issue(3, [], { body: null, labels: ["status:backlog"] }),
     ]);
     expect(graph.nodes.map((node) => [node.number, node.ticketId])).toEqual([
-      [1, "T1"],
       [2, null],
       [3, null],
     ]);
@@ -77,6 +75,31 @@ describe("buildGraph", () => {
     expect(graph.warnings).toEqual([
       { kind: "notKeel", issue: 2 },
       { kind: "notKeel", issue: 3 },
+    ]);
+  });
+
+  it("shows only marked issues once any exist, counting the unmarked backlog", () => {
+    const graph = buildGraph([
+      issue(1),
+      issue(2, [], { body: "Depends on #1", labels: ["status:backlog"] }),
+      issue(3, [], { body: null, labels: ["status:backlog"] }),
+      issue(4, [1]),
+    ]);
+    expect(graph.nodes.map((node) => node.number)).toEqual([1, 4]);
+    expect(graph.edges).toEqual([{ from: 1, to: 4 }]);
+    expect(graph.warnings).toEqual([{ kind: "unmarkedHidden", count: 2 }]);
+  });
+
+  it("draws several plans' issues together", () => {
+    const other = (number: number, ticketId: string): GraphIssue =>
+      issue(number, [], {
+        body: `<!-- keel:ticket=${ticketId} plan=ffffffff v2 -->\n\nV2 work.`,
+      });
+    const graph = buildGraph([issue(1), other(2, "T1"), other(3, "T2")]);
+    expect(graph.nodes.map((node) => [node.number, node.ticketId])).toEqual([
+      [1, "T1"],
+      [2, "T1"],
+      [3, "T2"],
     ]);
   });
 

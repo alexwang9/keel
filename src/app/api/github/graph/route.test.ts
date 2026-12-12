@@ -53,7 +53,7 @@ function shelfRepo(): FakeRepo {
   const numbers = new Map<string, number>();
   for (const ticket of shelfTickets) {
     const number = repo.issues.length + 1;
-    const body = renderIssueBody(ticket, numbers);
+    const body = renderIssueBody(ticket, numbers, "1a2b3c4d");
     if (!body.ok) throw new Error(body.error);
     repo.issues.push({
       number,

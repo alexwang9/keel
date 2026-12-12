@@ -80,6 +80,39 @@ describe("features", () => {
   });
 });
 
+describe("feature status", () => {
+  it("marks a feature as already built, and back to planned", async () => {
+    render(<ReviewHarness />);
+
+    await click("Edit F1. Shared reading list");
+    expect(screen.getByRole("radio", { name: /^Planned/ })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: /^Already built/ }));
+    await click("Save");
+    expect(inRegion("F1. Shared reading list").getByText("Already built")).toBeInTheDocument();
+    expect(inRegion("F2. Vote on the next book").queryByText("Already built")).toBeNull();
+
+    await click("Edit F1. Shared reading list");
+    await userEvent.click(screen.getByRole("radio", { name: /^Planned/ }));
+    await click("Save");
+    expect(inRegion("F1. Shared reading list").queryByText("Already built")).toBeNull();
+  });
+
+  it("blocks Approve when every feature is already built", async () => {
+    render(<ReviewHarness />);
+
+    for (const heading of ["F1. Shared reading list", "F2. Vote on the next book"]) {
+      await click(`Edit ${heading}`);
+      await userEvent.click(screen.getByRole("radio", { name: /^Already built/ }));
+      await click("Save");
+    }
+
+    expect(approveButton()).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Features: Needs at least one planned feature",
+    );
+  });
+});
+
 describe("data model", () => {
   it("removes an entity together with the relationships pointing at it", async () => {
     const confirm = confirmWith(true);

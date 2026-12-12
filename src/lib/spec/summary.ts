@@ -40,12 +40,17 @@ function features(draft: SpecDraft): FieldSummary {
   if (list.length === 0) return { ...base, status: "missing", preview: "" };
   const unchecked = list.filter((f) => f.acceptanceChecks.length === 0).map((f) => f.title);
   const preview = clip(list.map((f) => f.title).join(", "));
-  if (unchecked.length === 0) return { ...base, status: "filled", preview };
-  return {
-    ...base,
-    status: "incomplete",
-    preview: clip(`Needs acceptance checks: ${unchecked.join(", ")}`),
-  };
+  if (unchecked.length > 0) {
+    return {
+      ...base,
+      status: "incomplete",
+      preview: clip(`Needs acceptance checks: ${unchecked.join(", ")}`),
+    };
+  }
+  if (!list.some((f) => f.status === "planned")) {
+    return { ...base, status: "incomplete", preview: "Needs at least one planned feature" };
+  }
+  return { ...base, status: "filled", preview };
 }
 
 function dataModel(draft: SpecDraft): FieldSummary {

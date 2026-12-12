@@ -13,6 +13,10 @@ export function warningText(warning: GraphWarning): string {
       return `${warning.path.map(issue).join(" → ")} depend on each other in a loop. Edit one of them on GitHub to break it.`;
     case "notKeel":
       return `${issue(warning.issue)} is labelled status:backlog but wasn't created by Keel, so its dependencies aren't known.`;
+    case "unmarkedHidden":
+      return warning.count === 1
+        ? "1 issue labelled status:backlog wasn't created by Keel, so it isn't shown."
+        : `${String(warning.count)} issues labelled status:backlog weren't created by Keel, so they aren't shown.`;
     case "truncated":
       return `This repo has more than ${warning.limit.toLocaleString("en")} issues. The graph shows the oldest ${warning.limit.toLocaleString("en")}.`;
   }

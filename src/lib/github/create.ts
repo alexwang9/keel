@@ -17,7 +17,7 @@ import {
 import type { CreateRequest } from "@/lib/github/request";
 import { logError, logWarn } from "@/lib/log";
 import { err, ok, type Result } from "@/lib/result";
-import { renderSpecMarkdown } from "@/lib/spec/render";
+import { isSameSpecFile, renderSpecMarkdown } from "@/lib/spec/render";
 import { renderTranscriptMarkdown } from "@/lib/spec/transcript";
 import { topoSort } from "@/lib/tickets/dag";
 
@@ -55,7 +55,7 @@ async function guard<T>(
 }
 
 export const repoFiles = (request: CreateRequest): RepoFile[] => [
-  { path: "SPEC.md", content: renderSpecMarkdown(request.spec) },
+  { path: "SPEC.md", content: renderSpecMarkdown(request.spec, request.planId) },
   { path: "docs/interview.md", content: renderTranscriptMarkdown(request.transcript) },
   { path: "README.md", content: renderReadme(request.spec) },
 ];
@@ -67,9 +67,10 @@ interface RepoStep {
 }
 
 /**
- * A repo is safe to resume into when its SPEC.md is exactly this spec's (the commit is done), or
- * when it has no SPEC.md and only GitHub's initial commit (creation stopped before the commit).
- * Anything else may be someone else's work, or another Keel project's issues.
+ * A repo is safe to resume into when its SPEC.md is this spec as written for this plan (or a v1
+ * file of it, from before plans: the commit is done), or when it has no SPEC.md and only GitHub's
+ * initial commit (creation stopped before the commit). Anything else may be someone else's work,
+ * or another Keel project's issues.
  */
 async function resumeInto(
   client: GitHubClient,
@@ -80,7 +81,7 @@ async function resumeInto(
   if (!repo) return err(createError("repo", "not_found"));
   const spec = await readFile(client, repo, "SPEC.md");
   if (spec !== null) {
-    if (spec === renderSpecMarkdown(request.spec))
+    if (isSameSpecFile(spec, request.spec, request.planId))
       return ok({ repo, created: false, committed: true });
     logWarn("github.resume_refused", { reason: "spec_differs" });
     return err(createError("repo", "not_resumable"));
@@ -108,13 +109,18 @@ async function* issueSteps(
   client: GitHubClient,
   repo: GitHubRepo,
   request: CreateRequest,
+  login: string,
   outOfTime: () => boolean,
 ): AsyncGenerator<CreateEvent, boolean> {
   const sorted = topoSort(request.tickets);
   // The request schema already rejects an invalid DAG.
   if (!sorted.ok) throw new Error("create request tickets are not a valid DAG");
   const ids = new Set(sorted.value.map((ticket) => ticket.id));
-  const found = await guard("issues", async () => ok(await findTicketIssues(client, repo, ids)));
+  // A new repo holds only this spec (`repoStep` checked), so its v1 issues are this plan's too.
+  const scope = { plan: request.planId, acceptUnplanned: true, creator: login };
+  const found = await guard("issues", async () =>
+    ok(await findTicketIssues(client, repo, ids, scope)),
+  );
   if (!found.ok) {
     yield { type: "error", error: found.error };
     return false;
@@ -131,7 +137,7 @@ async function* issueSteps(
       return false;
     }
     const created = await guard("issues", async () => {
-      const result = await createTicketIssue(client, repo, ticket, numbers);
+      const result = await createTicketIssue(client, repo, ticket, numbers, request.planId);
       if (!result.ok) throw new Error(result.error);
       return result;
     });
@@ -197,6 +203,7 @@ export async function* runCreate(
     client,
     repo,
     request,
+    options.login,
     () => outOfTime() || options.signal?.aborted === true,
   );
   if (done) yield { type: "complete" };

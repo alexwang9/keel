@@ -211,11 +211,13 @@ Found during 13a: org OAuth App restrictions block writes, not reads of public r
 
 ### 13b: Plan ids, markers and spec status (pure + graph)
 
-- [ ] Feature `status: built | planned` (default planned); completeness needs ≥1 planned feature; SPEC.md splits Existing/Planned features only when any are built (byte-identical otherwise, snapshot)
-- [ ] `keel:ticket=Tn plan=<id> v2` and `keel:spec v2 plan=<id>` markers; parsers read v1 and v2 (round-trip tests)
-- [ ] Reconcile matches `(plan, ticketId)` over the user's own issues (`creator`); v1 issues count only for a new-repo resume
-- [ ] Graph: marked issues only when any exist, unmarked `status:backlog` issues as a warning
-- [ ] Review UI: Built/Planned toggle per feature
+- [x] Feature `status: built | planned` (default planned); completeness needs ≥1 planned feature; SPEC.md splits Existing/Planned features only when any are built (byte-identical otherwise, snapshot)
+- [x] `keel:ticket=Tn plan=<id> v2` and `keel:spec v2 plan=<id>` markers; parsers read v1 and v2 (round-trip tests)
+- [x] Reconcile matches `(plan, ticketId)` over the user's own issues (`creator`); v1 issues count only for a new-repo resume
+- [x] Graph: marked issues only when any exist, unmarked `status:backlog` issues as a warning
+- [x] Review UI: Built/Planned toggle per feature
+
+Also in 13b: the approve gate's status line says "Needs at least one planned feature" when every feature is built, and new repos write v2 markers too (the create request carries `planId`).
 
 ### 13c: Existing-repo interview and tickets (LLM)
 

@@ -5,6 +5,7 @@ import { isAlreadyExists } from "@/lib/github/errors";
 import type { GitHubRepo } from "@/lib/github/repo";
 import { logWarn } from "@/lib/log";
 import { ok, type Result } from "@/lib/result";
+import type { PlanId } from "@/lib/plan-id";
 import { parseIssueBody, renderIssueBody } from "@/lib/tickets/issue-body";
 import type { Ticket } from "@/lib/tickets/schema";
 
@@ -38,6 +39,18 @@ const IssueSchema = z.object({
   pull_request: z.unknown().optional(),
 });
 
+/** Which issues count as this plan's when reconciling. */
+export interface TicketIssueScope {
+  plan: PlanId;
+  /**
+   * Also count v1 issues, which name no plan. Only safe where the repo is already proven to hold
+   * this spec (a new-repo resume), never in a repo another plan may share.
+   */
+  acceptUnplanned: boolean;
+  /** Only the signed-in user's issues can be ones Keel created for them. */
+  creator: string;
+}
+
 /**
  * Issues already created for these tickets, by their `keel:ticket` marker, so a retry skips
  * them. Uses the issues list, not search, which can lag behind just-created issues. If two
@@ -47,19 +60,23 @@ export async function findTicketIssues(
   client: GitHubClient,
   repo: GitHubRepo,
   ticketIds: ReadonlySet<string>,
+  scope: TicketIssueScope,
 ): Promise<Map<string, number>> {
   const issues = await client.paginate(client.issues.listForRepo, {
     owner: repo.owner,
     repo: repo.name,
     state: "all",
+    creator: scope.creator,
     per_page: 100,
   });
+  const ours = (plan: PlanId | null): boolean =>
+    plan === scope.plan || (plan === null && scope.acceptUnplanned);
   const found = new Map<string, number>();
   for (const raw of issues) {
     const issue = IssueSchema.parse(raw);
     if (issue.pull_request !== undefined || !issue.body) continue;
     const parsed = parseIssueBody(issue.body);
-    if (!parsed.ok || !ticketIds.has(parsed.value.ticketId)) continue;
+    if (!parsed.ok || !ours(parsed.value.plan) || !ticketIds.has(parsed.value.ticketId)) continue;
     const { ticketId } = parsed.value;
     const existing = found.get(ticketId);
     if (existing !== undefined) {
@@ -82,8 +99,9 @@ export async function createTicketIssue(
   repo: GitHubRepo,
   ticket: Ticket,
   numbers: ReadonlyMap<string, number>,
+  plan: PlanId,
 ): Promise<Result<number, string>> {
-  const body = renderIssueBody(ticket, numbers);
+  const body = renderIssueBody(ticket, numbers, plan);
   if (!body.ok) return body;
   const { data } = await client.issues.create({
     owner: repo.owner,

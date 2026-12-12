@@ -55,7 +55,15 @@ describe("summarizeDraft", () => {
 
   it("flags features that still need acceptance checks", () => {
     const draft: SpecDraft = {
-      features: [{ id: "F1", title: "Login", description: "Sign in.", acceptanceChecks: [] }],
+      features: [
+        {
+          id: "F1",
+          title: "Login",
+          description: "Sign in.",
+          acceptanceChecks: [],
+          status: "planned",
+        },
+      ],
     };
 
     expect(field(draft, "features")).toEqual({

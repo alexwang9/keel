@@ -11,6 +11,8 @@ export interface FakeIssue {
   /** Defaults to open. */
   state?: "open" | "closed";
   pullRequest?: boolean;
+  /** Who opened it. Defaults to the signed-in user. */
+  author?: string;
 }
 
 export interface FakeRepo {
@@ -275,8 +277,11 @@ export function fakeGitHub(login = "octocat"): FakeGitHub {
         const perPage = Number(url.searchParams.get("per_page") ?? 30);
         const page = Number(url.searchParams.get("page") ?? 1);
         const state = url.searchParams.get("state") ?? "open";
+        const creator = url.searchParams.get("creator");
         const listed = repo.issues.filter(
-          (issue) => state === "all" || (issue.state ?? "open") === state,
+          (issue) =>
+            (state === "all" || (issue.state ?? "open") === state) &&
+            (creator === null || (issue.author ?? login) === creator),
         );
         const slice = listed.slice((page - 1) * perPage, page * perPage);
         const more = page * perPage < listed.length;

@@ -40,7 +40,13 @@ describe("describeSpecEdits", () => {
     const lines = edit({
       features: [
         { ...f2, title: "Pick the next book" },
-        { id: "F3", title: "Export", description: "Download the list.", acceptanceChecks: ["CSV"] },
+        {
+          id: "F3",
+          title: "Export",
+          description: "Download the list.",
+          acceptanceChecks: ["CSV"],
+          status: "planned",
+        },
       ],
     });
     expect(lines).toEqual([

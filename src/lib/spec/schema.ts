@@ -41,11 +41,16 @@ const idList = <T extends z.ZodType<{ id: string }>>(item: T) =>
       );
     });
 
+export const FEATURE_STATUSES = ["built", "planned"] as const;
+
 export const FeatureSchema = z.object({
   id: idOf(ID_PREFIX.features),
   title: shortText,
   description: longText,
   acceptanceChecks: textList(LIMITS.acceptanceChecks),
+  // `built` describes what an existing repo already does; tickets cover only planned features.
+  // Defaulted so specs saved before Phase 13 still load.
+  status: z.enum(FEATURE_STATUSES).default("planned"),
 });
 
 export const EntitySchema = z.object({

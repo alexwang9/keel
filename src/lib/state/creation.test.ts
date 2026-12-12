@@ -12,6 +12,7 @@ import {
 import { emptyState, PersistedStateSchema, type Project } from "@/lib/state/schema";
 import { completeDraft } from "@/test/fixtures/spec";
 import { shelfTickets, ticket } from "@/test/fixtures/tickets";
+import { planIdOf } from "@/lib/plan-id";
 
 const ID = "6f1c2d3e-4b5a-4c6d-8e7f-901234567890";
 const T0 = "2026-11-12T10:00:00.000Z";
@@ -144,6 +145,7 @@ describe("creationRequest", () => {
     const started = run(withTickets(), start);
     expect(creationRequest(project(started))).toEqual({
       repoName: "shelf",
+      planId: planIdOf(project(started).id),
       resume: false,
       spec,
       transcript: [

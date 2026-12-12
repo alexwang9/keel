@@ -142,6 +142,12 @@ describe("warningText", () => {
     expect(warningText({ kind: "cycle", path: [1, 3, 1] })).toMatch(/^#1 → #3 → #1 depend on/);
     expect(warningText({ kind: "notKeel", issue: 5 })).toMatch(/wasn't created by Keel/);
     expect(warningText({ kind: "truncated", limit: 1000 })).toMatch(/oldest 1,000/);
+    expect(warningText({ kind: "unmarkedHidden", count: 1 })).toBe(
+      "1 issue labelled status:backlog wasn't created by Keel, so it isn't shown.",
+    );
+    expect(warningText({ kind: "unmarkedHidden", count: 3 })).toMatch(
+      /^3 issues .* aren't shown\.$/,
+    );
   });
 });
 

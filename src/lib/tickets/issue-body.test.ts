@@ -3,6 +3,8 @@ import { parseIssueBody, renderIssueBody, type ParsedIssueBody } from "@/lib/tic
 import type { Ticket } from "@/lib/tickets/schema";
 import { shelfTickets, ticket } from "@/test/fixtures/tickets";
 
+const PLAN = "1a2b3c4d";
+
 const issueNumbers = new Map([
   ["T1", 11],
   ["T2", 12],
@@ -11,7 +13,7 @@ const issueNumbers = new Map([
 ]);
 
 function rendered(entry: Ticket): string {
-  const result = renderIssueBody(entry, issueNumbers);
+  const result = renderIssueBody(entry, issueNumbers, PLAN);
   if (!result.ok) throw new Error(`expected the ticket to render: ${result.error}`);
   return result.value;
 }
@@ -25,6 +27,7 @@ function parsed(body: string): ParsedIssueBody {
 /** What a round trip should give back for a ticket. */
 const expectedFor = (entry: Ticket): ParsedIssueBody => ({
   ticketId: entry.id,
+  plan: PLAN,
   description: entry.description,
   acceptanceChecks: entry.acceptanceChecks,
   dependsOn: entry.dependsOn.map((id) => issueNumbers.get(id) ?? 0),
@@ -34,7 +37,7 @@ describe("renderIssueBody", () => {
   it("renders the fixed format", () => {
     expect(rendered(shelfTickets[3] ?? ticket("T4"))).toBe(
       [
-        "<!-- keel:ticket=T4 v1 -->",
+        "<!-- keel:ticket=T4 plan=1a2b3c4d v2 -->",
         "",
         "Members vote on proposed books; the organiser closes the vote.",
         "",
@@ -63,7 +66,7 @@ describe("renderIssueBody", () => {
   });
 
   it("fails when a dependency has no issue number yet", () => {
-    expect(renderIssueBody(ticket("T5", ["T1", "T9"]), issueNumbers)).toEqual({
+    expect(renderIssueBody(ticket("T5", ["T1", "T9"]), issueNumbers, PLAN)).toEqual({
       ok: false,
       error: "no issue number for T9, which T5 depends on",
     });
@@ -130,8 +133,13 @@ describe("parseIssueBody: edits made on GitHub", () => {
     );
   });
 
-  it("accepts a marker without a version", () => {
-    expect(parsed(body.replace(" v1 -->", " -->")).ticketId).toBe("T4");
+  it("reads a v1 marker, with or without its version, as having no plan", () => {
+    for (const marker of ["<!-- keel:ticket=T4 v1 -->", "<!-- keel:ticket=T4 -->"]) {
+      expect(parsed(body.replace("<!-- keel:ticket=T4 plan=1a2b3c4d v2 -->", marker))).toEqual({
+        ...expectedFor(shelfTickets[3] ?? ticket("T4")),
+        plan: null,
+      });
+    }
   });
 });
 
@@ -139,7 +147,18 @@ describe("parseIssueBody: not a Keel issue", () => {
   it.each([
     ["no marker", "Just an issue.", "not a Keel issue: no keel:ticket marker"],
     ["a malformed id", "<!-- keel:ticket=T0 -->", "not a Keel issue: no keel:ticket marker"],
-    ["a newer format", "<!-- keel:ticket=T1 v2 -->", "unsupported Keel issue format v2"],
+    [
+      "a newer format",
+      "<!-- keel:ticket=T1 plan=1a2b3c4d v3 -->",
+      "unsupported Keel issue format v3",
+    ],
+    ["v2 without a plan", "<!-- keel:ticket=T1 v2 -->", "Keel issue v2 without a plan"],
+    ["v1 with a plan", "<!-- keel:ticket=T1 plan=1a2b3c4d v1 -->", "Keel issue v1 with a plan"],
+    [
+      "a plan without a version",
+      "<!-- keel:ticket=T1 plan=1a2b3c4d -->",
+      "Keel issue v1 with a plan",
+    ],
   ])("rejects %s", (_label, body, message) => {
     expect(parseIssueBody(body)).toEqual({ ok: false, error: message });
   });

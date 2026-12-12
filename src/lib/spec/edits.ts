@@ -43,7 +43,7 @@ const checks = (items: readonly string[]): string =>
   items.length === 0 ? "none" : items.map((item) => oneLine(item)).join("; ");
 
 const describeFeature = (f: Feature): string =>
-  `${f.id} ${quoted(f.title)}: ${normalize(f.description)} Acceptance checks: ${checks(f.acceptanceChecks)}`;
+  `${f.id} ${quoted(f.title)}${f.status === "built" ? " (built)" : ""}: ${normalize(f.description)} Acceptance checks: ${checks(f.acceptanceChecks)}`;
 
 const describeEntity = (e: Entity): string =>
   `${e.id} ${quoted(e.name)}: ${normalize(e.description)} Fields: ${checks(e.fields)}`;

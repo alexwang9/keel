@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { RepoNameSchema } from "@/lib/github/repo-name";
+import { PlanIdSchema } from "@/lib/plan-id";
 import { parseJsonBody, type RequestProblem } from "@/lib/request-body";
 import type { Result } from "@/lib/result";
 import { SpecSchema, TranscriptSchema } from "@/lib/spec/schema";
@@ -20,6 +21,8 @@ export const MAX_CREATE_BODY_BYTES = 4_000_000;
 export const CreateRequestSchema = z
   .object({
     repoName: RepoNameSchema,
+    // Namespaces the issue markers and SPEC.md marker this plan writes.
+    planId: PlanIdSchema,
     resume: z.boolean(),
     spec: SpecSchema,
     transcript: TranscriptSchema,

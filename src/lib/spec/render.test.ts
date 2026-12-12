@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { SPEC_MARKER, renderSpecMarkdown } from "@/lib/spec/render";
+import {
+  isSameSpecFile,
+  parseSpecMarker,
+  renderSpecMarkdown,
+  SPEC_MARKER,
+  specMarker,
+} from "@/lib/spec/render";
 import { SpecSchema, type SpecDraft } from "@/lib/spec/schema";
 import { completeDraft } from "@/test/fixtures/spec";
 
@@ -77,5 +83,63 @@ describe("renderSpecMarkdown: sparse data model", () => {
     expect(markdown).toContain(
       "### Entities\n\n- **Note**: A note.\n\n### Relationships\n\nNone.\n",
     );
+  });
+});
+
+describe("renderSpecMarkdown: built and planned features", () => {
+  const [f1, f2] = completeDraft.features;
+  if (!f1 || !f2) throw new Error("fixture needs two features");
+
+  it("renders one Core features section when nothing is built (unchanged bytes)", () => {
+    const markdown = renderSpecMarkdown(spec());
+    expect(markdown).toContain("## Core features\n\n### F1. Shared reading list");
+    expect(markdown).not.toContain("## Existing features");
+  });
+
+  it("splits Existing and Planned features once anything is built, keeping ids", () => {
+    const markdown = renderSpecMarkdown(spec({ features: [{ ...f1, status: "built" }, f2] }));
+    expect(markdown).not.toContain("## Core features");
+    expect(markdown).toContain("## Existing features\n\n### F1. Shared reading list");
+    expect(markdown).toContain("## Planned features\n\n### F2. Vote on the next book");
+    expect(markdown.indexOf("## Planned features")).toBeLessThan(
+      markdown.indexOf("## Out of scope"),
+    );
+  });
+});
+
+describe("SPEC.md markers", () => {
+  const plan = "1a2b3c4d";
+
+  it("writes a v2 marker naming the plan, and v1 without one", () => {
+    expect(renderSpecMarkdown(spec(), plan).split("\n")[0]).toBe(
+      "<!-- keel:spec v2 plan=1a2b3c4d -->",
+    );
+    expect(specMarker(null)).toBe(SPEC_MARKER);
+  });
+
+  it.each([
+    ["<!-- keel:spec v1 -->\n# X", { plan: null }],
+    ["<!-- keel:spec v2 plan=1a2b3c4d -->\n# X", { plan }],
+    ["<!--keel:spec v2 plan=1a2b3c4d-->", { plan }],
+    ["# A SPEC.md someone wrote", undefined],
+    ["<!-- keel:spec v3 plan=1a2b3c4d -->", undefined],
+    ["<!-- keel:spec v2 -->", undefined],
+    ["\n<!-- keel:spec v1 -->", undefined],
+  ])("reads %j", (text, expected) => {
+    expect(parseSpecMarker(text)).toEqual(expected);
+  });
+
+  it("matches the same spec for the same plan, or a v1 file of it", () => {
+    expect(isSameSpecFile(renderSpecMarkdown(spec(), plan), spec(), plan)).toBe(true);
+    expect(isSameSpecFile(renderSpecMarkdown(spec()), spec(), plan)).toBe(true);
+  });
+
+  it("rejects another plan, another spec, or a file without a marker", () => {
+    expect(isSameSpecFile(renderSpecMarkdown(spec(), "ffffffff"), spec(), plan)).toBe(false);
+    expect(isSameSpecFile(renderSpecMarkdown(spec({ name: "Other" }), plan), spec(), plan)).toBe(
+      false,
+    );
+    const unmarked = renderSpecMarkdown(spec(), plan).split("\n").slice(1).join("\n");
+    expect(isSameSpecFile(unmarked, spec(), plan)).toBe(false);
   });
 });

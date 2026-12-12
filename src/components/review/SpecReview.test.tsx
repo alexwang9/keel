@@ -131,7 +131,15 @@ describe("SpecReview", () => {
     const onApprove = vi.fn();
     const incomplete: SpecDraft = {
       ...completeDraft,
-      features: [{ id: "F1", title: "List", description: "A list.", acceptanceChecks: [] }],
+      features: [
+        {
+          id: "F1",
+          title: "List",
+          description: "A list.",
+          acceptanceChecks: [],
+          status: "planned",
+        },
+      ],
       openQuestions: [{ id: "Q1", question: "Who closes a vote?" }],
     };
     const { unmount } = render(<Harness initial={incomplete} onApprove={onApprove} />);

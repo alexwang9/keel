@@ -30,7 +30,15 @@ describe("SpecPanel", () => {
   });
 
   it("flags a feature that still needs acceptance checks", () => {
-    const features = [{ id: "F1", title: "Votes", description: "Vote.", acceptanceChecks: [] }];
+    const features = [
+      {
+        id: "F1",
+        title: "Votes",
+        description: "Vote.",
+        acceptanceChecks: [],
+        status: "planned" as const,
+      },
+    ];
     render(<SpecPanel draft={{ features }} />);
 
     expect(row("Features")).toHaveAttribute("data-status", "incomplete");

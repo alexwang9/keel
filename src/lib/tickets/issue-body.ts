@@ -1,4 +1,5 @@
 import { document, normalize, oneLine } from "@/lib/markdown";
+import type { PlanId } from "@/lib/plan-id";
 import { err, ok, type Result } from "@/lib/result";
 import type { Ticket } from "@/lib/tickets/schema";
 
@@ -8,23 +9,36 @@ import type { Ticket } from "@/lib/tickets/schema";
  */
 export interface ParsedIssueBody {
   ticketId: string;
+  /** The plan the ticket belongs to; `null` for a v1 issue, written before plans existed. */
+  plan: PlanId | null;
   description: string;
   acceptanceChecks: string[];
   /** Issue numbers, in body order, without repeats. */
   dependsOn: number[];
 }
 
-const FORMAT_VERSION = 1;
+// v2 adds the plan id. v1 (and the unversioned form, written before versions or by hand) has none.
+const FORMAT_VERSION = 2;
 const CHECKS_HEADING = "## Acceptance checks";
 const DEPENDENCIES_HEADING = "## Dependencies";
 
-// The version is optional so bodies written before it was added (or by hand) still parse.
-const MARKER = /<!--\s*keel:ticket=(T[1-9]\d{0,3})(?:\s+v(\d+))?\s*-->/;
+const MARKER = /<!--\s*keel:ticket=(T[1-9]\d{0,3})(?:\s+plan=([0-9a-f]{8}))?(?:\s+v(\d+))?\s*-->/;
 const CHECK_LINE = /^[-*]\s+(?:\[[ xX]\]\s+)?(.+)$/;
 const DEPENDENCY_LINE = /^(?:[-*]\s+)?depends on #([1-9]\d*)$/i;
 
-export const ticketMarker = (id: string): string =>
-  `<!-- keel:ticket=${id} v${String(FORMAT_VERSION)} -->`;
+export const ticketMarker = (id: string, plan: PlanId): string =>
+  `<!-- keel:ticket=${id} plan=${plan} v${String(FORMAT_VERSION)} -->`;
+
+/** The plan a marker names, if its version and plan agree: v2 needs one, v1 has none. */
+function markerPlan(
+  plan: string | undefined,
+  version: string | undefined,
+): Result<PlanId | null, string> {
+  if (version === "2") return plan === undefined ? err("Keel issue v2 without a plan") : ok(plan);
+  if (version !== undefined && version !== "1")
+    return err(`unsupported Keel issue format v${version}`);
+  return plan === undefined ? ok(null) : err("Keel issue v1 with a plan");
+}
 
 /**
  * Renders a ticket as a GitHub issue body. Every dependency must already have an issue number,
@@ -33,6 +47,7 @@ export const ticketMarker = (id: string): string =>
 export function renderIssueBody(
   ticket: Ticket,
   issueNumbers: ReadonlyMap<string, number>,
+  plan: PlanId,
 ): Result<string, string> {
   const numbers: number[] = [];
   for (const dependency of ticket.dependsOn) {
@@ -44,7 +59,7 @@ export function renderIssueBody(
 
   return ok(
     document([
-      ticketMarker(ticket.id),
+      ticketMarker(ticket.id, plan),
       normalize(ticket.description),
       CHECKS_HEADING,
       ticket.acceptanceChecks.map((check) => `- [ ] ${oneLine(check)}`).join("\n"),
@@ -75,9 +90,8 @@ export function parseIssueBody(body: string): Result<ParsedIssueBody, string> {
   const text = normalize(body);
   const marker = MARKER.exec(text);
   if (!marker?.[1]) return err("not a Keel issue: no keel:ticket marker");
-  if (marker[2] !== undefined && Number(marker[2]) !== FORMAT_VERSION) {
-    return err(`unsupported Keel issue format v${marker[2]}`);
-  }
+  const plan = markerPlan(marker[2], marker[3]);
+  if (!plan.ok) return plan;
 
   // Drop the marker and the blank lines around it; any text the user put above it is kept.
   const lines = [text.slice(0, marker.index), text.slice(marker.index + marker[0].length)]
@@ -93,6 +107,7 @@ export function parseIssueBody(body: string): Result<ParsedIssueBody, string> {
 
   return ok({
     ticketId: marker[1],
+    plan: plan.value,
     description: normalize(lines.slice(0, descriptionEnd).join("\n")),
     acceptanceChecks:
       checks === -1 ? [] : matches(trimmed.slice(checks + 1, dependenciesAt), CHECK_LINE),

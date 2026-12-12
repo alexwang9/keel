@@ -2,6 +2,7 @@ import type { CreateEvent } from "@/lib/github/events";
 import type { CreateRequest } from "@/lib/github/request";
 import { toTranscript } from "@/lib/llm/interview/history";
 import type { Creation, Project } from "@/lib/state/schema";
+import { planIdOf } from "@/lib/plan-id";
 
 // Repo creation, as pure changes to a project. `null` means the change is refused.
 
@@ -74,6 +75,7 @@ export function creationRequest(project: Project): CreateRequest | null {
   if (project.stage !== "creating" || !creation || !approved || !tickets) return null;
   return {
     repoName: creation.repoName,
+    planId: planIdOf(project.id),
     resume: creation.existing || creation.repo !== null,
     spec: approved,
     transcript: toTranscript(project.history),

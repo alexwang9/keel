@@ -19,8 +19,10 @@ beforeAll(() => {
 });
 
 const spec = SpecSchema.parse(completeDraft);
+const PLAN = "1a2b3c4d";
 const request: CreateRequest = {
   repoName: "shelf",
+  planId: PLAN,
   resume: false,
   spec,
   transcript: [
@@ -89,7 +91,7 @@ describe("runCreate: happy path", () => {
     expect(github.count("PATCH /repos/octocat/shelf/git/refs/heads/main")).toBe(1);
     expect(repo().commits).toHaveLength(2);
     expect([...repo().files.keys()].sort()).toEqual(["README.md", "SPEC.md", "docs/interview.md"]);
-    expect(repo().files.get("SPEC.md")).toBe(renderSpecMarkdown(spec));
+    expect(repo().files.get("SPEC.md")).toBe(renderSpecMarkdown(spec, PLAN));
     expect(repo().files.get("docs/interview.md")).toContain("Who organises the club?");
     expect([...repo().labels]).toEqual(LABELS.map((label) => label.name));
   });
@@ -208,7 +210,7 @@ describe("runCreate: failure and resume", () => {
     github.addRepo({ name: "shelf" });
     const events = await run({ ...request, resume: true });
     expect(events).toContainEqual({ type: "step", step: "commit", status: "done" });
-    expect(repo().files.get("SPEC.md")).toBe(renderSpecMarkdown(spec));
+    expect(repo().files.get("SPEC.md")).toBe(renderSpecMarkdown(spec, PLAN));
   });
 
   it("refuses to resume into a repo with other commits and no SPEC.md", async () => {
@@ -222,6 +224,55 @@ describe("runCreate: failure and resume", () => {
       },
     ]);
     expect(github.count("POST /repos/octocat/shelf/issues")).toBe(0);
+  });
+
+  it("resumes into a repo whose SPEC.md and issues were written before plans (v1)", async () => {
+    const existing = github.addRepo({ name: "shelf" });
+    existing.files.set("SPEC.md", renderSpecMarkdown(spec));
+    existing.issues.push({
+      number: 1,
+      title: "T1",
+      body: "<!-- keel:ticket=T1 v1 -->\n\nx",
+      labels: [],
+    });
+    const events = await run({ ...request, resume: true });
+    expect(events).toContainEqual({ type: "step", step: "commit", status: "skipped" });
+    expect(events).toContainEqual({ type: "issue", ticketId: "T1", number: 1, existed: true });
+    expect(events.at(-1)).toEqual({ type: "complete" });
+  });
+
+  it("reconciles only this plan's issues, opened by the signed-in user", async () => {
+    const existing = github.addRepo({ name: "shelf" });
+    existing.files.set("SPEC.md", renderSpecMarkdown(spec, PLAN));
+    existing.issues.push(
+      {
+        number: 1,
+        title: "Another plan's T1",
+        body: "<!-- keel:ticket=T1 plan=ffffffff v2 -->\n\nx",
+        labels: [],
+      },
+      {
+        number: 2,
+        title: "Someone else's T1",
+        body: `<!-- keel:ticket=T1 plan=${PLAN} v2 -->\n\nx`,
+        labels: [],
+        author: "mallory",
+      },
+    );
+    const events = await run({ ...request, resume: true });
+    expect(events).toContainEqual({ type: "issue", ticketId: "T1", number: 3, existed: false });
+  });
+
+  it("refuses to resume into a Keel repo written for another plan", async () => {
+    const existing = github.addRepo({ name: "shelf" });
+    existing.files.set("SPEC.md", renderSpecMarkdown(spec, "ffffffff"));
+    const events = await run({ ...request, resume: true });
+    expect(events).toEqual([
+      {
+        type: "error",
+        error: expect.objectContaining({ step: "repo", code: "not_resumable" }) as unknown,
+      },
+    ]);
   });
 
   it("refuses to resume into a Keel repo made from a different spec", async () => {
