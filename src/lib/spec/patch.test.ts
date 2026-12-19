@@ -8,6 +8,7 @@ const feature = (id: string, title = `Feature ${id}`): Feature => ({
   title,
   description: "Does a thing.",
   acceptanceChecks: ["It works."],
+  status: "planned",
 });
 
 const entity = (id: string): Entity => ({

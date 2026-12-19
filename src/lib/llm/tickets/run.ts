@@ -6,7 +6,12 @@ import { repairable } from "@/lib/llm/repair";
 import { outputText, stopProblem, streamStructured, withDeadline } from "@/lib/llm/structured";
 import type { TicketEvent } from "@/lib/llm/tickets/events";
 import { parseTicketOutput, ticketCounter, ticketOutputFormat } from "@/lib/llm/tickets/output";
-import { TICKET_SYSTEM_PROMPT, ticketMessages } from "@/lib/llm/tickets/prompt";
+import { systemBlocks } from "@/lib/llm/repo-context";
+import {
+  EXISTING_REPO_TICKET_PROMPT,
+  TICKET_SYSTEM_PROMPT,
+  ticketMessages,
+} from "@/lib/llm/tickets/prompt";
 import type { TicketRequest } from "@/lib/llm/tickets/request";
 import { logWarn } from "@/lib/log";
 import { renderSpecMarkdown } from "@/lib/spec/render";
@@ -17,7 +22,9 @@ function requestParams(input: TicketRequest): Anthropic.Beta.MessageCreateParams
   return {
     model: config.model,
     max_tokens: config.maxTokens,
-    system: [{ type: "text", text: TICKET_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+    system: input.repoContext
+      ? systemBlocks(EXISTING_REPO_TICKET_PROMPT, input.repoContext)
+      : systemBlocks(TICKET_SYSTEM_PROMPT, undefined),
     thinking: { type: "adaptive" },
     output_config: { effort: config.effort, format: ticketOutputFormat },
     betas: [FALLBACK_BETA],

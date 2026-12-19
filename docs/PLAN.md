@@ -195,3 +195,56 @@ Done when:
 - [x] Committed
 
 Found during 12b: after a `next dev` recompile, fake mode's OAuth exchange reached the real github.com, because Next restores its own `fetch` and dropped MSW's patch. Fixed in `6b1a28d` by handing the fakes to each client explicitly (see DECISIONS.md).
+
+## [~] Phase 13: Add Keel to an existing repo
+
+Besides creating a repo, a user can point Keel at an existing public repo they can push to. Keel reads it for context, interviews about what exists and what comes next, generates tickets only for unbuilt work, adds the spec and transcript through a PR, and creates the issues. Split into 13a–13e on one branch (Rule 3), one PR as for Phases 6–12 (`ebe731d`, `0e20e1b`, `7d5cf8e`, `56c0bf8`, then 13e).
+
+### 13a: Repo access and context (backend)
+
+- [x] `checkExistingRepo(ref)`: refuses `no_push`, `archived`, `issues_disabled`, `not_found_or_private`, `org_restricted` with typed errors and friendly copy
+- [x] `fetchRepoContext`: recursive tree (filtered, ≤2,000 paths, GitHub truncation noted), README / CLAUDE.md / AGENTS.md / manifest / SPEC.md (Keel's or not), then top-level `docs/*.md` with the leftover budget (≤40 KB each, ≤120 KB total), ≤100 open issue titles; denylisted files never read or listed
+- [x] `RepoContextSchema` (Zod) and `GET /api/github/repo-context?repo=` (auth + allowlist), choosing the target paths (`SPEC.md` + `docs/interview.md`, or `docs/keel/<planId>/…`)
+- [x] MSW tests: each refusal, caps and filters, denylist, private repo message, path choice when SPEC.md exists (Keel and non-Keel)
+
+Found during 13a: org OAuth App restrictions block writes, not reads of public repos, so `org_restricted` usually first shows up at creation (13d maps the same 403).
+
+### 13b: Plan ids, markers and spec status (pure + graph)
+
+- [x] Feature `status: built | planned` (default planned); completeness needs ≥1 planned feature; SPEC.md splits Existing/Planned features only when any are built (byte-identical otherwise, snapshot)
+- [x] `keel:ticket=Tn plan=<id> v2` and `keel:spec v2 plan=<id>` markers; parsers read v1 and v2 (round-trip tests)
+- [x] Reconcile matches `(plan, ticketId)` over the user's own issues (`creator`); v1 issues count only for a new-repo resume
+- [x] Graph: marked issues only when any exist, unmarked `status:backlog` issues as a warning
+- [x] Review UI: Built/Planned toggle per feature
+
+Also in 13b: the approve gate's status line says "Needs at least one planned feature" when every feature is built, and new repos write v2 markers too (the create request carries `planId`).
+
+### 13c: Existing-repo interview and tickets (LLM)
+
+- [x] Existing-repo system prompt variant: summarise the product from the context, confirm or correct, then interview about what's next, marking features built or planned
+- [x] Repo context as a delimited, cached second system block on the interview and ticket routes; request schemas accept it with size caps
+- [x] Ticket prompt: no tickets for built features
+- [x] Prompt-injection fixture: an instruction planted in README doesn't change tool calls or the request the model receives beyond the data block
+- [x] Tests for both prompts (snapshots), request caps, and the new-repo prompts unchanged
+
+What the injection test proves: a mock can't show what a real model does, so the test pins what Keel controls. With a README that tries to close the data block and give orders, the request differs from a clean one only inside the data block (tools, tool choice, the fixed prompt and the messages are identical), the planted closing tags are defused, and a `finish_interview` the model might make anyway still has to pass the server's completeness check. The client still needs to send `repoContext`; that's wired in 13e.
+
+### 13d: Existing-repo creation (backend, resumable)
+
+- [x] `runCreate` for `target: existing`: branch `keel/spec-<planId>` from the default branch head → one commit adding only the two new files (new-file guard) → labels (existing reused) → reconcile → issues in topological order → PR whose body links every issue
+- [x] Server re-checks push, archived, issues and paths; never writes to the default branch, never force-pushes, never deletes
+- [x] Resume and reconcile: branch exists (same / different files), PR open / merged / closed, issues partly created; pause at 270s and continue
+- [x] MSW tests for every new GitHub call, refusal and resume case, with a call log proving no existing path is written and nothing is duplicated
+
+13d came to about 1,000 changed lines, tests included, over Rule 3's ~800. It wasn't split after the fact; the new run lives in its own module (`create-existing.ts`), next to `create.ts` rather than inside it.
+
+### 13e: Client flow, fake mode and smoke test
+
+- [x] Project start: "New repo" or "Existing repo" (URL or owner/name via `parseRepoRef`), with refusals shown before the interview and a short context summary
+- [x] State: additive `target` and `creation.branch` / `creation.pr` under `keel:project:v1`, defaulted so saved states load (reducer and storage tests)
+- [x] Creation screen for existing repos: branch, commit, labels, issues, PR link; then the graph
+- [x] Fake mode: a seeded existing repo in `fakeGitHub` and an existing-repo path in the fake Anthropic; Playwright covers the existing-repo path through to the graph. The fake Anthropic needed no change: it tells tasks apart by tools and output schema, which the existing-repo prompts share
+- [ ] Manual check (owner): one real run on `alexwang9/keel`, confirming no existing file changed, the PR contains only the two new files, and the issues and graph are correct
+- [x] Committed
+
+As built: the project id is fixed when the user picks an existing repo, since its plan id decides where the files go. The chat appears only once the repo is read. The branch is derived from the project id rather than stored. Fake mode seeds `octocat/bookshelf`, and `e2e/existing-repo.spec.ts` runs it through to a PR and the graph, which shows the four plan issues but not the repo's own.

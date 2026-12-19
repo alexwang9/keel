@@ -2,7 +2,7 @@ import "server-only";
 import type { GitHubClient } from "@/lib/github/client";
 import { alternativeRepoNames, type NameCheck } from "@/lib/github/repo-name";
 import { findRepo, readFile } from "@/lib/github/repo";
-import { SPEC_MARKER } from "@/lib/spec/render";
+import { parseSpecMarker } from "@/lib/spec/render";
 
 /** How many `name-N` alternatives to try before giving up on a suggestion. */
 export const SUGGESTION_ATTEMPTS = 5;
@@ -26,5 +26,9 @@ export async function checkRepoName(
       break;
     }
   }
-  return { available: false, keel: spec?.startsWith(SPEC_MARKER) === true, suggestion };
+  return {
+    available: false,
+    keel: spec !== null && parseSpecMarker(spec) !== undefined,
+    suggestion,
+  };
 }

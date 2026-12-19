@@ -5,9 +5,12 @@ const REQUIRED_SCALARS = ["name", "problem", "goal", "targetUsers", "projectType
 
 function featureGaps(features: SpecDraft["features"]): string[] {
   if (!features || features.length === 0) return ["features (none yet)"];
-  return features
+  const unchecked = features
     .filter((feature) => feature.acceptanceChecks.length === 0)
     .map((feature) => `features[${feature.id}].acceptanceChecks`);
+  // Tickets cover only planned work, so a spec of built features alone has nothing to plan.
+  const planned = features.some((feature) => feature.status === "planned");
+  return planned ? unchecked : [...unchecked, "features (none planned)"];
 }
 
 function dataModelGaps(dataModel: SpecDraft["dataModel"]): string[] {

@@ -6,6 +6,9 @@ import { useRepoCreation, type RepoCreation } from "@/components/create/useRepoC
 import { ChatPanel } from "@/components/interview/ChatPanel";
 import { CorruptStatePrompt } from "@/components/interview/CorruptStatePrompt";
 import { SpecPanel } from "@/components/interview/SpecPanel";
+import { TargetPicker, type FirstMessage } from "@/components/interview/TargetPicker";
+import { planBranch } from "@/lib/github/plan-branch";
+import { planIdOf } from "@/lib/plan-id";
 import { useWorkspace, type Workspace as WorkspaceApi } from "@/components/interview/useWorkspace";
 import { ApprovedSpec, type TicketStatus } from "@/components/review/ApprovedSpec";
 import { SpecReview } from "@/components/review/SpecReview";
@@ -43,6 +46,16 @@ const ticketStatus = (project: Project): TicketStatus => {
   return ticketsStale(project) ? "stale" : "current";
 };
 
+/** The existing repo a project plans into, for the screens that need it. */
+const existingRepo = (project: Project) =>
+  project.target.kind === "existing"
+    ? {
+        fullName: `${project.target.owner}/${project.target.name}`,
+        name: project.target.name,
+        context: project.target.context,
+      }
+    : undefined;
+
 interface StageProps {
   workspace: WorkspaceApi;
   creation: RepoCreation;
@@ -53,8 +66,7 @@ interface StageProps {
  * repo creation.
  */
 function Stage({ workspace, creation }: StageProps) {
-  const { project, state } = workspace;
-  const { transient } = state;
+  const { project } = workspace;
 
   if (project?.stage === "review") {
     return (
@@ -75,6 +87,7 @@ function Stage({ workspace, creation }: StageProps) {
         onEdit={workspace.reopen}
         onGenerated={workspace.ticketsGenerated}
         onViewTickets={workspace.viewTickets}
+        repoContext={project.target.kind === "existing" ? project.target.context : undefined}
       />
     );
   }
@@ -91,6 +104,7 @@ function Stage({ workspace, creation }: StageProps) {
         onSaveTicket={workspace.saveTicket}
         onDeleteTicket={workspace.deleteTicket}
         onApplyImpact={workspace.applyImpact}
+        existingRepo={existingRepo(project)}
         onCreate={(repoName, existing) => {
           workspace.startCreation(repoName, existing);
           creation.run();
@@ -107,21 +121,57 @@ function Stage({ workspace, creation }: StageProps) {
         run={creation.state}
         onResume={creation.run}
         onChangeName={workspace.abandonCreation}
+        existing={
+          project.target.kind === "existing"
+            ? { branch: planBranch(planIdOf(project.id)), paths: project.target.paths }
+            : undefined
+        }
       />
     );
   }
+  return <InterviewStage workspace={workspace} />;
+}
+
+const introFor = (fullName: string): string =>
+  `Tell Keel what you'd like to build next in ${fullName}. It starts by summarising what it sees in the repo, so you can correct it.`;
+
+/**
+ * The interview, and before it starts, where the plan goes. An existing repo has to be read
+ * before the first message can be sent.
+ */
+function InterviewStage({ workspace }: { workspace: WorkspaceApi }) {
+  const { project, state } = workspace;
+  const { transient } = state;
+  // `undefined`: a new repo, the default. `null`: an existing repo not read yet.
+  const [first, setFirst] = useState<FirstMessage | null | undefined>(undefined);
+  const target = project?.target ?? first?.target;
+  const fullName = target?.kind === "existing" ? `${target.owner}/${target.name}` : null;
+
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[1fr_22rem]">
-      <ChatPanel
-        history={project?.history ?? []}
-        streamingText={transient.streamingText}
-        status={transient.status}
-        error={transient.error}
-        awaitingReply={project ? awaitingReply(project) : false}
-        onSend={workspace.send}
-        onRetry={workspace.retry}
-      />
-      <SpecPanel draft={transient.pendingDraft ?? project?.draft ?? {}} />
+    <div className="flex min-h-0 flex-1 flex-col">
+      {!project && <TargetPicker onChange={setFirst} />}
+      {project && fullName && (
+        <p className="border-b border-zinc-200 px-6 py-2 text-xs text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
+          Planning into {fullName}
+        </p>
+      )}
+      {first !== null && (
+        <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[1fr_22rem]">
+          <ChatPanel
+            history={project?.history ?? []}
+            streamingText={transient.streamingText}
+            status={transient.status}
+            error={transient.error}
+            awaitingReply={project ? awaitingReply(project) : false}
+            onSend={(text) => {
+              workspace.send(text, first);
+            }}
+            onRetry={workspace.retry}
+            intro={fullName ? introFor(fullName) : undefined}
+          />
+          <SpecPanel draft={transient.pendingDraft ?? project?.draft ?? {}} />
+        </div>
+      )}
     </div>
   );
 }

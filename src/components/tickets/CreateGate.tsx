@@ -7,11 +7,16 @@ import { primaryButtonClass } from "@/components/review/inputs";
 interface CreateGateProps {
   blockers: readonly string[];
   projectName: string;
+  // For an existing repo there's no name to pick: the button adds the plan to it.
+  existingRepo?: { fullName: string; name: string };
   onStart: (repoName: string, existing: boolean) => void;
 }
 
-/** The Create repo button and what's blocking it; with nothing blocking, it opens the name step. */
-export function CreateGate({ blockers, projectName, onStart }: CreateGateProps) {
+/**
+ * The Create repo button and what's blocking it; with nothing blocking, it opens the name step,
+ * or, for an existing repo, starts adding the plan to it.
+ */
+export function CreateGate({ blockers, projectName, existingRepo, onStart }: CreateGateProps) {
   const [naming, setNaming] = useState(false);
   const blocked = blockers.length > 0;
 
@@ -30,7 +35,13 @@ export function CreateGate({ blockers, projectName, onStart }: CreateGateProps) 
           </ul>
         </>
       ) : (
-        !naming && <p>The tickets are ready.</p>
+        !naming && (
+          <p>
+            {existingRepo
+              ? `The tickets are ready. Keel will open a pull request in ${existingRepo.fullName} that adds only the spec and the interview transcript, and create the tickets as issues there.`
+              : "The tickets are ready."}
+          </p>
+        )
       )}
       {naming && !blocked ? (
         <RepoNameStep
@@ -46,11 +57,12 @@ export function CreateGate({ blockers, projectName, onStart }: CreateGateProps) 
             type="button"
             disabled={blocked}
             onClick={() => {
-              setNaming(true);
+              if (existingRepo) onStart(existingRepo.name, false);
+              else setNaming(true);
             }}
             className={primaryButtonClass}
           >
-            Create repo
+            {existingRepo ? `Add to ${existingRepo.fullName}` : "Create repo"}
           </button>
         </div>
       )}

@@ -1,6 +1,7 @@
 import { withRepair, type ClientFailure, type StructuredRoute } from "@/lib/llm/structured-client";
 import { TicketEventSchema, type TicketError, type TicketEvent } from "@/lib/llm/tickets/events";
 import type { Spec } from "@/lib/spec/schema";
+import type { RepoContext } from "@/lib/github/repo-context/schema";
 
 export type GenerationError = TicketError | ClientFailure;
 
@@ -30,6 +31,8 @@ const ROUTE: StructuredRoute<TicketEvent> = {
 export async function* generateTickets(
   spec: Spec,
   signal?: AbortSignal,
+  repoContext?: RepoContext,
 ): AsyncGenerator<GenerationEvent> {
-  yield* withRepair(ROUTE, { spec }, signal);
+  // For an existing repo the context goes on the repair request too.
+  yield* withRepair(ROUTE, repoContext ? { spec, repoContext } : { spec }, signal);
 }

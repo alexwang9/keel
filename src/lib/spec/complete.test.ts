@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isSpecComplete } from "@/lib/spec/complete";
-import type { SpecDraft } from "@/lib/spec/schema";
+import { FeatureSchema, type SpecDraft } from "@/lib/spec/schema";
 import { completeDraft } from "@/test/fixtures/spec";
 
 function without(draft: SpecDraft, ...fields: (keyof SpecDraft)[]): SpecDraft {
@@ -61,6 +61,28 @@ describe("isSpecComplete", () => {
     const draft = { ...completeDraft, features: [first, { ...second, acceptanceChecks: [] }] };
 
     expect(missingFor(draft)).toEqual([`features[${second.id}].acceptanceChecks`]);
+  });
+
+  it("requires at least one planned feature, since built ones get no tickets", () => {
+    const built = completeDraft.features.map((feature) => ({
+      ...feature,
+      status: "built" as const,
+    }));
+    expect(missingFor({ ...completeDraft, features: built })).toEqual(["features (none planned)"]);
+    const [first, second] = built;
+    if (!first || !second) throw new Error("fixture needs two features");
+    expect(
+      isSpecComplete({ ...completeDraft, features: [first, { ...second, status: "planned" }] })
+        .complete,
+    ).toBe(true);
+  });
+
+  it("reads a feature saved without a status as planned", () => {
+    const [first] = completeDraft.features;
+    if (!first) throw new Error("fixture needs a feature");
+    const legacy: Record<string, unknown> = { ...first };
+    delete legacy.status;
+    expect(FeatureSchema.parse(legacy).status).toBe("planned");
   });
 
   it("requires entities unless the data model is explicitly none", () => {

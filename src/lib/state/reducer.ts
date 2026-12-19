@@ -8,7 +8,7 @@ import { uncheckedTicketIds } from "@/lib/tickets/edit";
 import { applyProposalOps } from "@/lib/tickets/proposal";
 import type { ProposalOp, Ticket } from "@/lib/tickets/schema";
 import { abandonCreation, recordProgress, startCreation } from "@/lib/state/creation";
-import { emptyState, type PersistedState, type Project } from "@/lib/state/schema";
+import { emptyState, type PersistedState, type Project, type Target } from "@/lib/state/schema";
 
 export type TurnStatus = "idle" | "streaming" | "error";
 
@@ -28,7 +28,8 @@ export interface WorkspaceState {
 }
 
 export type WorkspaceAction =
-  | { type: "start"; id: string; now: string; text: string }
+  // `target` defaults to a new repo; an existing one comes with its context, read beforehand.
+  | { type: "start"; id: string; now: string; text: string; target?: Target }
   | { type: "send"; now: string; text: string }
   | { type: "retry" }
   | { type: "text"; text: string }
@@ -101,7 +102,13 @@ const withTransient = (state: WorkspaceState, change: Partial<Transient>): Works
 
 const streaming = { status: "streaming", streamingText: "", error: null } as const;
 
-function start(state: WorkspaceState, id: string, now: string, text: string): WorkspaceState {
+function start(
+  state: WorkspaceState,
+  id: string,
+  now: string,
+  text: string,
+  target: Target,
+): WorkspaceState {
   const project: Project = {
     id,
     createdAt: now,
@@ -113,6 +120,7 @@ function start(state: WorkspaceState, id: string, now: string, text: string): Wo
     approved: null,
     tickets: null,
     creation: null,
+    target,
   };
   // V0 keeps one project: starting a new one replaces whatever was stored.
   return {
@@ -263,7 +271,7 @@ function createStarted(
 export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction): WorkspaceState {
   switch (action.type) {
     case "start":
-      return start(state, action.id, action.now, action.text);
+      return start(state, action.id, action.now, action.text, action.target ?? { kind: "new" });
     case "send": {
       const next = updateProject(state, action.now, (project) => ({
         history: [...project.history, { role: "user", content: action.text }],

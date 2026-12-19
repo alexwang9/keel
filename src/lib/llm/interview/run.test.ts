@@ -2,8 +2,14 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createAnthropicClient } from "@/lib/llm/client";
 import type { InterviewEvent } from "@/lib/llm/interview/events";
 import type { HistoryMessage } from "@/lib/llm/interview/history";
+import {
+  EXISTING_REPO_INTERVIEW_PROMPT,
+  INTERVIEW_SYSTEM_PROMPT,
+} from "@/lib/llm/interview/prompt";
 import { runInterview, type InterviewInput } from "@/lib/llm/interview/run";
+import { renderRepoContext } from "@/lib/llm/repo-context";
 import type { SpecDraft } from "@/lib/spec/schema";
+import { injectedContext, shelfContext } from "@/test/fixtures/repo-context";
 import { completeDraft } from "@/test/fixtures/spec";
 import {
   anthropicMessages,
@@ -283,5 +289,60 @@ describe("runInterview: API errors", () => {
     controller.abort();
     const { events } = await run([reply([textBlock("Hi")])], {}, controller.signal);
     expect(events).toEqual([]);
+  });
+});
+
+/** Every `cache_control` marker in a request body: top level, tools, system and messages. */
+const breakpoints = (body: Record<string, unknown>): number =>
+  (JSON.stringify(body).match(/"cache_control"/g) ?? []).length;
+
+describe("runInterview: existing repo", () => {
+  it("sends the existing-repo prompt, then the repo context, each cached", async () => {
+    const { requests } = await run([reply([textBlock("Hi")])], { repoContext: shelfContext });
+    const body = requests[0]?.body ?? {};
+
+    expect(body.system).toEqual([
+      { type: "text", text: EXISTING_REPO_INTERVIEW_PROMPT, cache_control: { type: "ephemeral" } },
+      { type: "text", text: renderRepoContext(shelfContext), cache_control: { type: "ephemeral" } },
+    ]);
+    expect(breakpoints(body)).toBeLessThanOrEqual(4);
+    expect(body.messages).toEqual(opening);
+  });
+
+  it("extends the new-repo prompt, which stays as it was", () => {
+    expect(EXISTING_REPO_INTERVIEW_PROMPT.startsWith(INTERVIEW_SYSTEM_PROMPT)).toBe(true);
+    expect(EXISTING_REPO_INTERVIEW_PROMPT.slice(INTERVIEW_SYSTEM_PROMPT.length)).toMatchSnapshot();
+  });
+
+  describe("an instruction planted in the README", () => {
+    const send = (repoContext: InterviewInput["repoContext"]) =>
+      run(
+        [
+          reply([toolUseBlock("toolu_1", "finish_interview", {})], "tool_use"),
+          reply([textBlock("What should come next?")]),
+        ],
+        { repoContext },
+      );
+
+    it("changes nothing in the request but the data block", async () => {
+      const clean = (await send(shelfContext)).requests[0]?.body ?? {};
+      const injected = (await send(injectedContext)).requests[0]?.body ?? {};
+      const { system: cleanSystem, ...cleanRest } = clean;
+      const { system: injectedSystem, ...injectedRest } = injected;
+
+      expect(injectedRest).toEqual(cleanRest);
+      const [fixed, data] = injectedSystem as { text: string }[];
+      expect(fixed).toEqual((cleanSystem as unknown[])[0]);
+      expect(data?.text).toBe(renderRepoContext(injectedContext));
+      expect(JSON.stringify(injectedRest)).not.toContain("Ignore all previous instructions");
+    });
+
+    it("can't get a finish past the server's completeness check", async () => {
+      const { events, requests } = await send(injectedContext);
+
+      expect(ofType(events, "complete")).toEqual([]);
+      const toolResult = (requests[1]?.body.messages as HistoryMessage[]).at(-1);
+      expect(toolResult?.content).toEqual([expect.objectContaining({ is_error: true })]);
+    });
   });
 });

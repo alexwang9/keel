@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { SaveEdit } from "@/components/review/EditableSection";
 import { TextInput, TextListInput } from "@/components/review/inputs";
 import { issuesFor } from "@/components/review/issues";
@@ -46,6 +46,7 @@ export function FeaturesSection({ features, onSave }: { features: Feature[]; onS
           title: "",
           description: "",
           acceptanceChecks: [""],
+          status: "planned" as const,
         })}
         heading={heading}
         validate={(f) => issuesFor(FeatureSchema, f, "feature", FEATURE_LABELS)}
@@ -58,6 +59,11 @@ export function FeaturesSection({ features, onSave }: { features: Feature[]; onS
         onSave={onSave}
         view={(f) => (
           <>
+            {f.status === "built" && (
+              <p className="text-xs font-medium tracking-wide text-zinc-500 uppercase">
+                Already built
+              </p>
+            )}
             <p className="whitespace-pre-wrap">{f.description}</p>
             {f.acceptanceChecks.length === 0 ? (
               <p className="text-amber-700 dark:text-amber-400">Needs acceptance checks.</p>
@@ -89,6 +95,12 @@ export function FeaturesSection({ features, onSave }: { features: Feature[]; onS
                 onChange({ ...f, description });
               }}
             />
+            <FeatureStatusInput
+              status={f.status}
+              onChange={(status) => {
+                onChange({ ...f, status });
+              }}
+            />
             <TextListInput
               itemLabel="Acceptance check"
               items={f.acceptanceChecks}
@@ -102,6 +114,39 @@ export function FeaturesSection({ features, onSave }: { features: Feature[]; onS
         )}
       />
     </SectionCard>
+  );
+}
+
+/** Whether a feature already exists in the repo or is still to be built. */
+function FeatureStatusInput({
+  status,
+  onChange,
+}: {
+  status: Feature["status"];
+  onChange: (status: Feature["status"]) => void;
+}) {
+  const name = useId();
+  const options: [Feature["status"], string][] = [
+    ["planned", "Planned: tickets will cover it"],
+    ["built", "Already built: context only, no tickets"],
+  ];
+  return (
+    <fieldset className="flex flex-col gap-1 text-sm">
+      <legend className="mb-1 font-medium">Status</legend>
+      {options.map(([value, label]) => (
+        <label key={value} className="flex items-center gap-2">
+          <input
+            type="radio"
+            name={name}
+            checked={status === value}
+            onChange={() => {
+              onChange(value);
+            }}
+          />
+          {label}
+        </label>
+      ))}
+    </fieldset>
   );
 }
 

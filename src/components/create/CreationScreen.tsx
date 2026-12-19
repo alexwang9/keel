@@ -5,6 +5,7 @@ import type { CreationRunState } from "@/components/create/useRepoCreation";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { RepoGraphView } from "@/components/graph/RepoGraphView";
 import { buttonClass, primaryButtonClass } from "@/components/review/inputs";
+import type { PlanPaths } from "@/lib/github/repo-context/schema";
 import { graphPath, parseRepoRef } from "@/lib/github/repo-ref";
 import type { Creation } from "@/lib/state/schema";
 import type { Ticket } from "@/lib/tickets/schema";
@@ -18,6 +19,8 @@ interface CreationScreenProps {
   onResume: () => void;
   // Back to the tickets to pick another name; offered only while no repo exists.
   onChangeName: () => void;
+  // Set when the plan goes into an existing repo: through this branch, adding these files.
+  existing?: { branch: string; paths: PlanPaths };
 }
 
 const linkClass = "font-medium underline";
@@ -64,11 +67,11 @@ function RunStatus(props: CreationScreenProps) {
   if (run.status === "running") {
     return (
       <p role="status" className="text-zinc-600 dark:text-zinc-400">
-        Creating on GitHub… Issues go in a few seconds apart. Keep this tab open.
+        Working on GitHub… Issues go in a few seconds apart. Keep this tab open.
       </p>
     );
   }
-  const changeName = creation.repo === null && (
+  const changeName = creation.repo === null && !props.existing && (
     <button type="button" onClick={props.onChangeName} className={buttonClass}>
       Change name
     </button>
@@ -115,16 +118,23 @@ function CreatedGraph({ fullName }: { fullName: string }) {
  * issue. On failure it shows exactly what exists and offers Resume; once done, links to GitHub.
  */
 export function CreationScreen(props: CreationScreenProps) {
-  const { creation, tickets, done } = props;
-  const { repo } = creation;
+  const { creation, tickets, done, existing } = props;
+  const { repo, pr } = creation;
   const created = Object.keys(creation.issues).length;
+  const title = existing
+    ? done
+      ? "Plan added"
+      : "Adding the plan"
+    : done
+      ? "Repo created"
+      : "Creating the repo";
 
   return (
     <section
       aria-label="Repo creation"
       className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6 text-sm"
     >
-      <h1 className="text-xl font-semibold">{done ? "Repo created" : "Creating the repo"}</h1>
+      <h1 className="text-xl font-semibold">{title}</h1>
       {done && repo && (
         <p>
           <a href={repo.htmlUrl} className={linkClass}>
@@ -148,11 +158,30 @@ export function CreationScreen(props: CreationScreenProps) {
             creation.repoName
           )}
         </Step>
-        <Step done={creation.committed} label="Commit SPEC.md, docs/interview.md and README.md" />
+        <Step
+          done={creation.committed}
+          label={
+            existing
+              ? `Branch ${existing.branch} adding ${existing.paths.spec} and ${existing.paths.transcript}`
+              : "Commit SPEC.md, docs/interview.md and README.md"
+          }
+        />
         <Step done={creation.labelled} label="Labels" />
         <Step done={created === tickets.length} label="Issues">
           Issues ({created} of {tickets.length})
         </Step>
+        {existing && (
+          <Step done={pr !== null || done} label="Pull request">
+            Pull request{" "}
+            {pr ? (
+              <a href={pr.url} className={linkClass}>
+                #{pr.number}
+              </a>
+            ) : (
+              done && "(the files are already on the default branch)"
+            )}
+          </Step>
+        )}
       </ul>
       <IssueSteps creation={creation} tickets={tickets} />
       {done && repo && <CreatedGraph fullName={repo.fullName} />}

@@ -32,6 +32,8 @@ export const GraphWarningSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("cycle"), path: z.array(IssueNumberSchema).min(2) }),
   // Labelled `status:backlog` but without a readable Keel marker, so its dependencies are unknown.
   z.object({ kind: z.literal("notKeel"), issue: IssueNumberSchema }),
+  // `status:backlog` issues without a marker, left out because the repo has Keel issues.
+  z.object({ kind: z.literal("unmarkedHidden"), count: z.int().positive() }),
   // The repo had more issues than Keel reads; the graph covers the oldest ones.
   z.object({ kind: z.literal("truncated"), limit: z.int().positive() }),
 ]);

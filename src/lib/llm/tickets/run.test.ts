@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createAnthropicClient } from "@/lib/llm/client";
 import type { Repair } from "@/lib/llm/repair";
 import type { TicketEvent } from "@/lib/llm/tickets/events";
-import { TICKET_SYSTEM_PROMPT } from "@/lib/llm/tickets/prompt";
+import { renderRepoContext } from "@/lib/llm/repo-context";
+import { EXISTING_REPO_TICKET_PROMPT, TICKET_SYSTEM_PROMPT } from "@/lib/llm/tickets/prompt";
 import { runTicketGeneration, type GenerationOptions } from "@/lib/llm/tickets/run";
 import { renderSpecMarkdown } from "@/lib/spec/render";
 import { SpecSchema } from "@/lib/spec/schema";
@@ -17,6 +18,8 @@ import {
   type FixtureReply,
 } from "@/test/msw/anthropic";
 import { server } from "@/test/msw/server";
+import type { RepoContext } from "@/lib/github/repo-context/schema";
+import { shelfContext } from "@/test/fixtures/repo-context";
 
 beforeAll(() => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -29,17 +32,21 @@ const cyclic = [ticket("T1", ["T2"]), ticket("T2", ["T1"])];
 
 interface RunInput {
   repair?: Repair;
+  repoContext?: RepoContext;
   signal?: AbortSignal;
   options?: GenerationOptions;
 }
 
-async function run(replies: FixtureReply[], { repair, signal, options }: RunInput = {}) {
+async function run(
+  replies: FixtureReply[],
+  { repair, repoContext, signal, options }: RunInput = {},
+) {
   const api = anthropicMessages(replies);
   server.use(api.handler);
   // Built per test, after MSW has patched fetch: the SDK captures `fetch` when constructed.
   const client = createAnthropicClient({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const events: TicketEvent[] = [];
-  const input = { spec, ...(repair ? { repair } : {}) };
+  const input = { spec, ...(repair ? { repair } : {}), ...(repoContext ? { repoContext } : {}) };
   for await (const event of runTicketGeneration(client, input, signal, options)) {
     events.push(event);
   }
@@ -49,6 +56,20 @@ async function run(replies: FixtureReply[], { repair, signal, options }: RunInpu
 const last = (events: TicketEvent[]) => events.at(-1);
 
 describe("runTicketGeneration: request", () => {
+  it("sends the existing-repo prompt and the repo context for an existing repo", async () => {
+    const { requests } = await run([reply([json(shelfTickets)])], { repoContext: shelfContext });
+    expect(requests[0]?.body.system).toEqual([
+      { type: "text", text: EXISTING_REPO_TICKET_PROMPT, cache_control: { type: "ephemeral" } },
+      { type: "text", text: renderRepoContext(shelfContext), cache_control: { type: "ephemeral" } },
+    ]);
+  });
+
+  it("extends the new-repo prompt with the no-tickets-for-built-features rule", () => {
+    expect(EXISTING_REPO_TICKET_PROMPT.startsWith(TICKET_SYSTEM_PROMPT)).toBe(true);
+    expect(EXISTING_REPO_TICKET_PROMPT).toMatch(/"Existing features" are already built/);
+    expect(EXISTING_REPO_TICKET_PROMPT.slice(TICKET_SYSTEM_PROMPT.length)).toMatchSnapshot();
+  });
+
   it("sends Opus with structured output, cached system prompt and the rendered spec", async () => {
     const { requests } = await run([reply([json(shelfTickets)])]);
     const body = requests[0]?.body ?? {};

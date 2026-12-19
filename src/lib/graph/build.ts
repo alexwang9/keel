@@ -28,12 +28,15 @@ interface Included {
   dependsOn: number[] | null;
 }
 
-/** The issue as a node if it belongs in the graph: a Keel marker, or the `status:backlog` label. */
-function include(issue: GraphIssue): Included | null {
+type Candidate = Included & { marked: boolean };
+
+/** The issue as a node if it may belong in the graph: a Keel marker, or the `status:backlog` label. */
+function candidate(issue: GraphIssue): Candidate | null {
   const parsed = issue.body === null ? null : parseIssueBody(issue.body);
   const keel = parsed?.ok === true ? parsed.value : null;
   if (!keel && !issue.labels.includes(STATUS_LABEL)) return null;
   return {
+    marked: keel !== null,
     node: {
       number: issue.number,
       title: issue.title,
@@ -78,6 +81,28 @@ function cycleWarnings(nodes: readonly GraphNode[], edges: readonly GraphEdge[])
 }
 
 /**
+ * The issues drawn. Once a repo has Keel-marked issues, only those: an existing repo may already
+ * use `status:backlog` for its own issues, which would otherwise flood the graph. They're counted
+ * in a warning instead. A repo without marked issues shows its `status:backlog` issues as before.
+ */
+function selectIssues(issues: readonly GraphIssue[]): {
+  included: Included[];
+  warnings: GraphWarning[];
+} {
+  const candidates = issues.flatMap((issue) => candidate(issue) ?? []);
+  const hidden = candidates.some((entry) => entry.marked)
+    ? candidates.filter((entry) => !entry.marked).length
+    : 0;
+  return {
+    included: candidates
+      .filter((entry) => entry.marked || hidden === 0)
+      .map(({ node, dependsOn }) => ({ node, dependsOn }))
+      .sort((a, b) => a.node.number - b.node.number),
+    warnings: hidden === 0 ? [] : [{ kind: "unmarkedHidden", count: hidden }],
+  };
+}
+
+/**
  * Builds the dependency graph from a repo's issues. GitHub is the source of truth, so edits made
  * there never fail the build: dependencies that can't be drawn become warnings, and cycles keep
  * their edges and get a warning. Nodes are sorted by number and edges by `from` then `to`, so the
@@ -86,9 +111,7 @@ function cycleWarnings(nodes: readonly GraphNode[], edges: readonly GraphEdge[])
 export function buildGraph(
   issues: readonly GraphIssue[],
 ): Pick<RepoGraph, "nodes" | "edges" | "warnings"> {
-  const included = issues
-    .flatMap((issue) => include(issue) ?? [])
-    .sort((a, b) => a.node.number - b.node.number);
+  const { included, warnings: selection } = selectIssues(issues);
   const known = new Set(included.map(({ node }) => node.number));
   const perIssue = included.map((entry) => edgesFor(entry, known));
   const nodes = included.map(({ node }) => node);
@@ -98,6 +121,10 @@ export function buildGraph(
   return {
     nodes,
     edges,
-    warnings: [...perIssue.flatMap((result) => result.warnings), ...cycleWarnings(nodes, edges)],
+    warnings: [
+      ...selection,
+      ...perIssue.flatMap((result) => result.warnings),
+      ...cycleWarnings(nodes, edges),
+    ],
   };
 }

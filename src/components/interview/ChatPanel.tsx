@@ -17,6 +17,8 @@ interface ChatPanelProps {
   awaitingReply: boolean;
   onSend: (text: string) => void;
   onRetry: () => void;
+  // Shown before the first message, in place of the new-repo prompt.
+  intro?: string;
 }
 
 const bubble = {
@@ -54,8 +56,8 @@ export function ChatPanel(props: ChatPanelProps) {
       <ol className="flex flex-1 flex-col gap-3 overflow-y-auto p-6">
         {messages.length === 0 && (
           <li className="text-sm text-zinc-600 dark:text-zinc-400">
-            Describe the software you want to build. Keel will ask questions until the spec is
-            complete.
+            {props.intro ??
+              "Describe the software you want to build. Keel will ask questions until the spec is complete."}
           </li>
         )}
         {messages.map((message, index) => (

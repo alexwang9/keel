@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { RepoNameSchema } from "@/lib/github/repo-name";
 import { err, ok, type Result } from "@/lib/result";
 
@@ -10,6 +11,8 @@ export interface RepoRef {
 
 /** GitHub's login rules: letters, digits and single hyphens, not at either end, at most 39. */
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+
+export const RepoOwnerSchema = z.string().regex(OWNER, "must be a GitHub login");
 const GITHUB_URL = /^(?:https?:\/\/)?(?:www\.)?github\.com\//i;
 
 const INVALID = "Enter a GitHub repo as owner/name or its github.com URL.";
